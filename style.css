@@ -578,3 +578,33 @@ body.side #stage .map-b { top: 0; left: calc(var(--dock) + (100% - var(--dock)) 
 #headB { top: 62px; left: calc(var(--dock) + (100% - var(--dock)) / 2 + 14px); }
 #sideHeads #headA { top: 62px; left: calc(var(--dock) + 22px); }
 #sideHeads #headB { top: 62px; left: calc(var(--dock) + (100% - var(--dock)) / 2 + 14px); }
+
+/* Comparison map toggle: side by side vs net change */
+#timeline #mapShows { margin-left: 6px; gap: 8px; }
+#mapShows .ms-lab { font-size: 12px; color: #b9c0c7; }
+.ms-seg { display: inline-flex; border: 1px solid rgba(255,255,255,.22); border-radius: 8px; overflow: hidden; }
+.ms-seg button { height: 26px; padding: 0 12px; border: 0; background: rgba(255,255,255,.06); color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
+.ms-seg button + button { border-left: 1px solid rgba(255,255,255,.22); }
+.ms-seg button[aria-pressed="true"] { background: var(--cmp); color: #fff; font-weight: 600; }
+.ms-seg button:disabled { opacity: .45; cursor: not-allowed; }
+.tooltip .net-up { color: #f7a99b; }
+.tooltip .net-down { color: #9dc8f7; }
+#legend .net-key { margin-top: 2px; }
+
+/* Net-change legend: 10 narrower swatches with a gap at zero */
+#legend .bar.net span { width: 30px; }
+#legend .bar.net span:nth-child(5) { margin-right: 0; border-radius: 0 3px 3px 0; }
+#legend .bar.net span:nth-child(6) { border-radius: 3px 0 0 3px; }
+#legend .partial { margin-top: 4px; font-size: 11px; color: #ffd27a; max-width: 330px; line-height: 1.3; }
+/* Play mode toggle */
+#playMode button { height: 26px; }
+/* Tilt globe */
+.tilt-globe { position: absolute; z-index: 6; right: 16px; bottom: calc(var(--tl) + 165px); display: flex; flex-direction: column; align-items: center;
+  padding: 6px 6px 4px; border-radius: 12px; background: rgba(6,7,9,.62); border: 1px solid rgba(255,255,255,.1); cursor: grab; touch-action: none; user-select: none; }
+.tilt-globe[hidden] { display: none; }
+.tilt-globe.on { cursor: grabbing; border-color: rgba(255,255,255,.35); }
+.tilt-globe .g-grat { fill: none; stroke: rgba(255,255,255,.28); stroke-width: .8; }
+.tilt-globe .g-ground { fill: none; stroke: #ffd27a; stroke-width: 1.6; }
+.tilt-globe .g-north { fill: #e8685b; stroke: #fff; stroke-width: .8; }
+.tilt-globe .g-n { font-size: 6px; font-weight: 700; fill: #fff; pointer-events: none; }
+.tilt-globe .tg-lab { order: 2; font-size: 10.5px; color: #b9c0c7; margin-top: 1px; }

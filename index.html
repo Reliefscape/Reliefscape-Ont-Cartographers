@@ -78,6 +78,10 @@
   <div id="timeline">
     <div class="tl-bar">
       <button id="play" class="tl-btn" aria-label="Play through the years">&#9654; Play</button>
+      <div id="playMode" class="ms-seg" role="group" aria-label="Play mode">
+        <button data-pm="since" title="Year A moves through time, compared with 2003">Since 2003</button>
+        <button data-pm="yoy" title="Each year compared with the year before, on the net-change map">Year over year</button>
+      </div>
       <button id="cmpToggle" class="tl-btn cmp-toggle" aria-pressed="false" hidden>Compare years</button>
       <button id="swapYears" class="tl-btn" hidden>Swap years</button>
       <div id="mapShows" hidden></div>
@@ -108,6 +112,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Tilt globe: drag to tilt and turn the 3D map -->
+  <div id="tiltGlobe" class="tilt-globe" aria-label="Tilt control: drag up or down to tilt, left or right to turn; double-click to reset"><span class="tg-lab">Tilt</span></div>
 
   <div id="tooltip" class="tooltip" hidden></div>
 
