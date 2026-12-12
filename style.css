@@ -567,3 +567,5 @@ html, body { background: #000; }
 .leader { stroke: #c9ced3; }
 #sideHeads .chip { background: rgba(0,0,0,.75); border: 1px solid rgba(255,255,255,.15); }
 #sideHeads .side-head-b .chip { background: var(--cmp); }
+/* lighter grey map under the black interface */
+#stage { background: radial-gradient(ellipse at 55% 40%, #5a5e63 0%, #4a4e53 60%, #3c3f43 100%); }

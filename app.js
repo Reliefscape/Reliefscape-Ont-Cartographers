@@ -35,7 +35,7 @@
     rate: { breaks: [10, 15, 20, 25, 30, 35], fmt: v => String(v) },
     change: { breaks: [-30, -15, -5, 5, 15, 30], fmt: v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%" }
   };
-  const GREY = "#5d6168";
+  const GREY = "#8e9399";
   const ACCENT = "#f47230";
   const binOf = (v, k) => { const b = BINS[k].breaks; let n = 0; while (n < b.length && v >= b[n]) n++; return n; };
   const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -133,13 +133,13 @@
     return [
       new deck.GeoJsonLayer({
         id: "neighbours", data: BASE.neighbours, stroked: true, filled: true,
-        getFillColor: [22, 24, 27], getLineColor: [58, 62, 68], lineWidthMinPixels: 0.6
+        getFillColor: [78, 82, 87], getLineColor: [112, 117, 123], lineWidthMinPixels: 0.6
       }),
-      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [12, 22, 34] }),
+      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [52, 66, 82] }),
       new deck.GeoJsonLayer({
         id: "roo", data: BASE.ontario, stroked: true, filled: true, pickable: true,
-        getFillColor: rooHi ? hexRgb("#8a8f96") : hexRgb(GREY),
-        getLineColor: rooHi ? hexRgb(ACCENT) : [20, 22, 25],
+        getFillColor: rooHi ? hexRgb("#b6babf") : hexRgb(GREY),
+        getLineColor: rooHi ? hexRgb(ACCENT) : [45, 48, 52],
         lineWidthMinPixels: rooHi ? 2.5 : 1,
         updateTriggers: { getFillColor: [hov, sel], getLineColor: [hov, sel] }
       }),
@@ -237,11 +237,11 @@
     svg.selectAll("*").remove();
     const g = F.g = svg.append("g");
     g.append("g").selectAll("path").data(BASE.neighbours.features).join("path")
-      .attr("d", path).attr("fill", "#16181b").attr("stroke", "#3a3e44").attr("stroke-width", 0.6).attr("vector-effect", "non-scaling-stroke");
+      .attr("d", path).attr("fill", "#4e5257").attr("stroke", "#70757b").attr("stroke-width", 0.6).attr("vector-effect", "non-scaling-stroke");
     g.append("g").selectAll("path").data(BASE.lakes.features).join("path")
-      .attr("d", path).attr("fill", "#0c1622").attr("stroke", "none").style("pointer-events", "none");
+      .attr("d", path).attr("fill", "#344252").attr("stroke", "none").style("pointer-events", "none");
     g.append("path").datum(ONT_D3).attr("class", "roo").attr("d", path)
-      .attr("fill", GREY).attr("stroke", "#141619").attr("stroke-width", 1).attr("vector-effect", "non-scaling-stroke")
+      .attr("fill", GREY).attr("stroke", "#2d3034").attr("stroke-width", 1).attr("vector-effect", "non-scaling-stroke")
       .style("cursor", "pointer")
       .on("mousemove", e => { showTip(tipHtml("ROO"), e.clientX, e.clientY); setHover("ROO", "map"); })
       .on("mouseleave", () => { hideTip(); setHover(null, "map"); })
@@ -299,8 +299,8 @@
       .attr("stroke", f => hi(f.properties.code) ? "#7a2e07" : "#7d97b3")
       .attr("stroke-width", f => hi(f.properties.code) ? 2.2 : 0.8);
     F.g.select(".roo")
-      .attr("fill", hi("ROO") ? "#8a8f96" : GREY)
-      .attr("stroke", hi("ROO") ? ACCENT : "#141619")
+      .attr("fill", hi("ROO") ? "#b6babf" : GREY)
+      .attr("stroke", hi("ROO") ? ACCENT : "#2d3034")
       .attr("stroke-width", hi("ROO") ? 2.5 : 1);
     placeLabels(F);
   }
