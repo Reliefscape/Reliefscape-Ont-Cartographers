@@ -78,10 +78,6 @@
   <div id="timeline">
     <div class="tl-bar">
       <button id="play" class="tl-btn" aria-label="Play through the years">&#9654; Play</button>
-      <div id="playMode" class="ms-seg" role="group" aria-label="Play mode">
-        <button data-pm="since" title="Year A moves through time, compared with 2003">Since 2003</button>
-        <button data-pm="yoy" title="Each year compared with the year before, on the net-change map">Year over year</button>
-      </div>
       <button id="cmpToggle" class="tl-btn cmp-toggle" aria-pressed="false" hidden>Compare years</button>
       <button id="swapYears" class="tl-btn" hidden>Swap years</button>
       <div id="mapShows" hidden></div>
@@ -113,8 +109,20 @@
     </div>
   </div>
 
-  <!-- Tilt globe: drag to tilt and turn the 3D map -->
-  <div id="tiltGlobe" class="tilt-globe" aria-label="Tilt control: drag up or down to tilt, left or right to turn; double-click to reset"><span class="tg-lab">Tilt</span></div>
+  <!-- Tilt globe for the 3D map -->
+  <div id="globe" class="globe" role="img" aria-label="Tilt globe: drag to tilt and turn the 3D map, double-click to reset">
+    <svg viewBox="-34 -34 68 68" width="68" height="68">
+      <defs><radialGradient id="glShade" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#5a6470"/><stop offset="1" stop-color="#111418"/></radialGradient></defs>
+      <circle r="27" fill="url(#glShade)" stroke="rgba(255,255,255,.35)" stroke-width="1"/>
+      <g class="gl-rot">
+        <ellipse class="gl-lat" rx="26" ry="10"/><ellipse class="gl-lat" rx="26" ry="10"/><ellipse class="gl-lat" rx="26" ry="10"/>
+        <ellipse class="gl-mer" rx="9" ry="26"/>
+        <line class="gl-axis" x1="0" y1="-26" x2="0" y2="26"/>
+        <g class="gl-n"><path d="M0,-7 L4,1 L-4,1 Z"/></g>
+      </g>
+    </svg>
+    <span class="gl-tip">drag · double-click resets</span>
+  </div>
 
   <div id="tooltip" class="tooltip" hidden></div>
 

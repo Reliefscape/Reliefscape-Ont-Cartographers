@@ -1,3 +1,7 @@
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 300; font-display: swap; src: url("fonts/montserrat-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/montserrat-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/montserrat-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/montserrat-latin-600-normal.woff2") format("woff2"); }
 :root {
   --bar: #2f3236;
   --bar-2: #44494f;
@@ -578,33 +582,45 @@ body.side #stage .map-b { top: 0; left: calc(var(--dock) + (100% - var(--dock)) 
 #headB { top: 62px; left: calc(var(--dock) + (100% - var(--dock)) / 2 + 14px); }
 #sideHeads #headA { top: 62px; left: calc(var(--dock) + 22px); }
 #sideHeads #headB { top: 62px; left: calc(var(--dock) + (100% - var(--dock)) / 2 + 14px); }
+/* tilt globe (3D map only) */
+.globe { position: absolute; z-index: 8; left: calc(var(--dock) + 22px); bottom: calc(var(--tl) + 14px); width: 68px; height: 68px; cursor: grab; touch-action: none; user-select: none; filter: drop-shadow(0 3px 8px rgba(0,0,0,.55)); }
+.globe.on { cursor: grabbing; }
+.globe .gl-lat, .globe .gl-mer { fill: none; stroke: rgba(157,200,247,.7); stroke-width: 1; }
+.globe .gl-axis { stroke: rgba(255,255,255,.25); stroke-width: 1; }
+.globe .gl-n path { fill: #f47230; }
+.globe .gl-tip { position: absolute; left: 76px; top: 24px; white-space: nowrap; font-size: 11px; color: #c9ced3; background: rgba(0,0,0,.6); padding: 2px 7px; border-radius: 5px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.globe:hover .gl-tip { opacity: 1; }
+.title-box, .title-box .tp { font-weight: 400; }
 
-/* Comparison map toggle: side by side vs net change */
-#timeline #mapShows { margin-left: 6px; gap: 8px; }
-#mapShows .ms-lab { font-size: 12px; color: #b9c0c7; }
-.ms-seg { display: inline-flex; border: 1px solid rgba(255,255,255,.22); border-radius: 8px; overflow: hidden; }
-.ms-seg button { height: 26px; padding: 0 12px; border: 0; background: rgba(255,255,255,.06); color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
-.ms-seg button + button { border-left: 1px solid rgba(255,255,255,.22); }
-.ms-seg button[aria-pressed="true"] { background: var(--cmp); color: #fff; font-weight: 600; }
-.ms-seg button:disabled { opacity: .45; cursor: not-allowed; }
-.tooltip .net-up { color: #f7a99b; }
-.tooltip .net-down { color: #9dc8f7; }
-#legend .net-key { margin-top: 2px; }
-
-/* Net-change legend: 10 narrower swatches with a gap at zero */
-#legend .bar.net span { width: 30px; }
-#legend .bar.net span:nth-child(5) { margin-right: 0; border-radius: 0 3px 3px 0; }
-#legend .bar.net span:nth-child(6) { border-radius: 3px 0 0 3px; }
-#legend .partial { margin-top: 4px; font-size: 11px; color: #ffd27a; max-width: 330px; line-height: 1.3; }
-/* Play mode toggle */
-#playMode button { height: 26px; }
-/* Tilt globe */
-.tilt-globe { position: absolute; z-index: 6; right: 16px; bottom: calc(var(--tl) + 165px); display: flex; flex-direction: column; align-items: center;
-  padding: 6px 6px 4px; border-radius: 12px; background: rgba(6,7,9,.62); border: 1px solid rgba(255,255,255,.1); cursor: grab; touch-action: none; user-select: none; }
-.tilt-globe[hidden] { display: none; }
-.tilt-globe.on { cursor: grabbing; border-color: rgba(255,255,255,.35); }
-.tilt-globe .g-grat { fill: none; stroke: rgba(255,255,255,.28); stroke-width: .8; }
-.tilt-globe .g-ground { fill: none; stroke: #ffd27a; stroke-width: 1.6; }
-.tilt-globe .g-north { fill: #e8685b; stroke: #fff; stroke-width: .8; }
-.tilt-globe .g-n { font-size: 6px; font-weight: 700; fill: #fff; pointer-events: none; }
-.tilt-globe .tg-lab { order: 2; font-size: 10.5px; color: #b9c0c7; margin-top: 1px; }
+/* Montserrat throughout (as on the reference site), light and airy */
+:root { --font: "Montserrat", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+body, button, select, input { font-family: var(--font); }
+body { font-weight: 400; letter-spacing: .01em; }
+.title-box, .title-box .tp { font-weight: 300; letter-spacing: .04em; }
+b, strong, .headline .big, .tile .tv, .cmp-years, .date-chip { font-weight: 600; }
+.panel-body h2, .panel-body h3, .reveals h3 { font-weight: 500; }
+.sec-title { font-weight: 500; }
+#dock .panel-body { letter-spacing: 0; } .prog-chip { font-size: 12px; white-space: nowrap; margin-left: 4px; } .vs { margin: 0 4px; }
+/* one window only: the A vs B summary sits inside it while comparing */
+body.comparing #stage { --dock: 300px; }
+#dock #panelA { flex: 1 1 auto; }
+#dock #panelB { display: none !important; }
+.cmp-block .tiles { margin-top: 6px; }
+.cmp-block .tile .tv { font-size: 18px; }
+.cmp-block .tile .tv.big { font-size: 24px; }
+body.comparing #panelA .date-chip:not(.b) { background: var(--bar-fill); border-color: var(--bar-fill); color: #fff; }
+:root { --series-f: #ef4f4f; --series-m: #3fc06b; }   /* female red, male green */
+.tile .tv.up { color: #5fd58a; } .tile .tv.down { color: #ff7b7b; }   /* increase green, decrease red */
+:root { --series-f: #f472b6; --series-m: #facc15; }   /* female pink, male yellow */
+/* year chips: see-through, outlined in their colour */
+#panelA .date-chip, body.comparing #panelA .date-chip:not(.b) { background: transparent; }
+body.comparing #panelA .date-chip:not(.b) { border-color: var(--bar-fill); color: #9dc8f7; }
+#panelA .date-chip.b { background: transparent; border-color: var(--cmp-light); color: var(--cmp-light); }
+#labA b { color: #9dc8f7; }   /* slider A label in A blue */
+.tiles .tile:not(.b) { border-color: var(--bar-fill); }   /* A box outlined in A blue */
+:root { --series-f: #f9b8d4; --series-m: #c4c8cc; }   /* female light pink, male light grey */
+/* map labels: faint dark see-through box, A blue, B purple */
+#sideHeads .chip, #sideHeads .side-head-b .chip { background: rgba(10,12,15,.55); backdrop-filter: blur(2px); }
+#sideHeads #headA .chip { border: 1.5px solid #519ced; color: #9dc8f7; }
+#sideHeads #headB .chip { border: 1.5px solid #a898f2; color: #a898f2; }
+#sideHeads .chip b { color: inherit; }

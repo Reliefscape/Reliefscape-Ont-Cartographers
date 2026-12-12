@@ -29,19 +29,11 @@
 
   // ---------- colour scales (component G) ----------
   const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];   // one-hue sequential
-  // Net change: two ramps and no neutral. Increases run yellow -> red -> almost-black red,
-  // decreases light blue -> dark blue -> almost-black navy. Darker = bigger change.
-  const NET_UP = ["#ffe680", "#fdae45", "#ef5a28", "#bb1420", "#4f070d"];
-  const NET_DOWN = ["#bfe0fb", "#6eaaec", "#2468c8", "#0f3a8a", "#06122c"];
-  const DIV = [...NET_DOWN].reverse().concat(NET_UP);   // legend order: big decrease ... big increase
-  const signed = (v, f) => (v > 0 ? "+" : v < 0 ? "−" : "") + f(Math.abs(v));
+  const DIV = ["#1757ac", "#519ced", "#b6d5f8", "#e4e4e4", "#f7b9ad", "#e8685b", "#b1271f"];    // decrease <-> increase
   const BINS = {
     count: { breaks: [2500, 5000, 10000, 15000, 25000, 50000], fmt: v => v.toLocaleString("en-CA") },
     rate: { breaks: [10, 15, 20, 25, 30, 35], fmt: v => String(v) },
-    // net change between the two compared years (later minus earlier). Breaks are the size
-    // of the change, roughly logarithmic so small changes still get their own shade.
-    changeCount: { breaks: [100, 500, 2000, 10000], fmt: v => signed(v, a => a.toLocaleString("en-CA")) },
-    changeRate: { breaks: [0.25, 1, 3, 8], fmt: v => signed(v, String) }
+    change: { breaks: [-30, -15, -5, 5, 15, 30], fmt: v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%" }
   };
   const GREY = "#8e9399";
   const ACCENT = "#f47230";
@@ -53,8 +45,7 @@
     view: "3d", prog: "OW", measure: "count",
     t: 0,                 // main year slider: 0 = intro, 1..24 = 2003..2026
     cmpOn: false, cmpT: 0,   // year B slider; both sliders start at the intro
-    mapShows: "A",        // while comparing: "side" (two maps) or "change" (one net-change map)
-    cmpView: "side",      // the comparison view chosen with the toggle, kept between comparisons
+    mapShows: "A",        // while comparing: "A" (main year), "B" (comparison year) or "change"
     area: "ON", hover: null, page: { A: 1, B: 1 }, playing: null
   };
   const isIntro = () => st.t === 0;
@@ -80,17 +71,12 @@
   const span = () => yA() <= yB() ? [iA(), iB(), yA(), yB()] : [iB(), iA(), yB(), yA()];   // earlier -> later
   const mapI = () => st.cmpOn && st.mapShows === "B" ? iB() : iA();
   function mapVal(c) {
-    if (changeMode()) { const [e, l] = span(); return value(c, l) - value(c, e); }   // net change, later − earlier
+    if (changeMode()) { const [e, l] = span(); return (value(c, l) / value(c, e) - 1) * 100; }
     return value(c, mapI());
   }
-  const scaleKey = () => changeMode() ? (st.measure === "count" ? "changeCount" : "changeRate") : st.measure;
-  const netBin = v => binOf(Math.abs(v), scaleKey());              // 0 (smallest) .. 4 (largest)
-  const netColor = v => (v >= 0 ? NET_UP : NET_DOWN)[netBin(v)];     // exactly 0 shows as the lightest yellow
-  const colorOf = (v) => v == null ? GREY : changeMode() ? netColor(v) : RAMP[binOf(v, scaleKey())];
-  // Orange is part of the increase ramp, so the highlight turns green on the net-change map
-  const HL = () => changeMode() ? "#2fe3a0" : ACCENT;
-  const fmtNet = v => v === 0 ? "±0" : signed(v, a => fmtVal(a));
-  const fmtMap = v => changeMode() ? fmtNet(v) : fmtVal(v);
+  const scaleKey = () => changeMode() ? "change" : st.measure;
+  const colorOf = (v) => v == null ? GREY : (changeMode() ? DIV : RAMP)[binOf(v, scaleKey())];
+  const fmtMap = v => changeMode() ? pctTxt(v) : fmtVal(v);
 
   // ---------- DOM ----------
   const $ = s => document.querySelector(s);
@@ -110,9 +96,7 @@
     let h = `<b>${NAMES[c]}</b> · ${PROG_NAME[st.prog]}<br>${line(yA(), iA())}${isIntro() ? "" : qline(yA())}`;
     if (st.cmpOn) {
       const [e, l, ye, yl] = span();
-      const net = value(c, l) - value(c, e), pc = (value(c, l) / value(c, e) - 1) * 100;
-      const unit = st.measure === "count" ? "cases" : "per 1,000";
-      h += `${line(yB(), iB())}${qline(yB())}<b class="${net > 0 ? "net-up" : net < 0 ? "net-down" : ""}">Net ${net > 0 ? "increase" : net < 0 ? "decrease" : "change"} ${ye}→${yl}: ${fmtNet(net)} ${unit}</b> <span class="muted">(${pctTxt(pc)})</span>`;
+      h += `${line(yB(), iB())}${qline(yB())}Change ${ye}→${yl}: ${pctTxt((value(c, l) / value(c, e) - 1) * 100)} (${st.measure})`;
     }
     if (c === "ROO") h += `<div class="muted">Everything outside the 15 CMAs (Ontario total minus the CMAs). Shown grey, without a prism.</div>`;
     return h;
@@ -134,78 +118,44 @@
 
   // ---------- 3D: deck.gl prisms extruded from the real CMA outlines ----------
   const VIEWS3D = {
-    south: { longitude: -79.4, latitude: 42.15, zoom: 6.05, pitch: 55, bearing: -18 },
+    south: { longitude: -79.3, latitude: 45.3, zoom: 5.23, pitch: 48, bearing: -12 },
+    cmp: { longitude: -80.9, latitude: 44.5, zoom: 4.65, pitch: 48, bearing: -12 },
     ghz: { longitude: -79.75, latitude: 42.65, zoom: 7.35, pitch: 55, bearing: -18 },
     all: { longitude: -83.5, latitude: 44.2, zoom: 4.6, pitch: 45, bearing: -8 }
   };
   const decks = {};                             // { A: Deck, B: Deck }
-  const MAXPITCH = 85;                          // allow tilting almost to a side view
-  let viewState3d = { ...VIEWS3D.south, maxPitch: MAXPITCH };
-  let lastChg = false, pitchBeforeChg = null;
-  let globeUsed = false;                        // once the tilt globe is used, net change stops auto-tilting
-  const elevScale = () => changeMode() ? (st.measure === "count" ? 190000 / 25000 : 190000 / 12)
-    : st.measure === "count" ? 190000 / 130000 : 190000 / 45;
-  // In net-change mode increases rise above the ground and decreases sink below it.
-  // The ground layers then stop writing depth, so the sunken prisms stay visible through them.
-  const groundParams = () => changeMode() ? { depthWriteEnabled: false } : {};
-  const groundA = () => changeMode() ? 150 : 255;   // see-through ground, so sunken prisms show beneath it
-  // Sunken prisms are built as closed solids: the outline is lowered to the bottom
-  // (z = depth) and extruded back up to the ground, so they have a floor, walls and a lid.
-  const sinkCache = {};
-  function sunk(f, z) {
-    const k = f.properties.code + ":" + Math.round(z);
-    if (sinkCache[k]) return sinkCache[k];
-    const low = r => r.map(([x, y]) => [x, y, z]);
-    const g = f.geometry;
-    const coords = g.type === "Polygon" ? g.coordinates.map(low) : g.coordinates.map(p => p.map(low));
-    return (sinkCache[k] = { type: "Feature", properties: { ...f.properties, depth: -z }, geometry: { type: g.type, coordinates: coords } });
-  }
+  let viewState3d = { ...VIEWS3D.south };
+  const elevScale = () => changeMode() ? 190000 / 90 : st.measure === "count" ? 190000 / 130000 : 190000 / 45;
 
   function layers3d(side) {
     const hov = st.hover, sel = st.area, key = [side, st.prog, st.measure, st.t, st.cmpOn, st.cmpT, st.mapShows];
-    const chg = side === "A" && changeMode(), gp = groundParams();
     const rooHi = hov === "ROO" || sel === "ROO";
     const val = c => sideVal(c, side);
-    const fill = c => (c === hov || c === sel) ? [...hexRgb(HL()), 245] : [...hexRgb(colorOf(val(c))), 235];
-    const sunkData = chg ? SHAPES.features.filter(f => val(f.properties.code) < 0).map(f => sunk(f, val(f.properties.code) * elevScale())) : [];
     return [
       new deck.GeoJsonLayer({
-        id: "cmas-sunk", data: sunkData, visible: chg, pickable: true, extruded: true, wireframe: true, stroked: true,
-        getElevation: f => f.properties.depth,
-        getFillColor: f => fill(f.properties.code),
-        getLineColor: [125, 151, 179, 200],
-        material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [60, 64, 70] },
-        updateTriggers: { getFillColor: [...key, hov, sel] }
-      }),
-      new deck.GeoJsonLayer({
         id: "neighbours", data: BASE.neighbours, stroked: true, filled: true,
-        getFillColor: [78, 82, 87, groundA()], getLineColor: [112, 117, 123], lineWidthMinPixels: 0.6, parameters: gp,
-        updateTriggers: { getFillColor: key }
+        getFillColor: [78, 82, 87], getLineColor: [112, 117, 123], lineWidthMinPixels: 0.6
       }),
-      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [52, 66, 82, groundA()], parameters: gp, updateTriggers: { getFillColor: key } }),
+      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [52, 66, 82] }),
       new deck.GeoJsonLayer({
         id: "roo", data: BASE.ontario, stroked: true, filled: true, pickable: true,
-        getFillColor: [...hexRgb(rooHi ? "#b6babf" : GREY), groundA()],
+        getFillColor: rooHi ? hexRgb("#b6babf") : hexRgb(GREY),
         getLineColor: rooHi ? hexRgb(ACCENT) : [45, 48, 52],
-        lineWidthMinPixels: rooHi ? 2.5 : 1, parameters: gp,
-        updateTriggers: { getFillColor: [hov, sel, ...key], getLineColor: [hov, sel] }
+        lineWidthMinPixels: rooHi ? 2.5 : 1,
+        updateTriggers: { getFillColor: [hov, sel], getLineColor: [hov, sel] }
       }),
       new deck.GeoJsonLayer({
-        id: "cmas", data: SHAPES, pickable: true, extruded: true, wireframe: true, stroked: true,
-        getElevation: f => (chg ? Math.max(0, val(f.properties.code)) : Math.abs(val(f.properties.code))) * elevScale(),
+        id: "cmas", data: SHAPES, pickable: true, extruded: true, opacity: 0.7, parameters: { depthMask: false }, wireframe: true, stroked: true,
+        getElevation: f => Math.abs(val(f.properties.code)) * elevScale(),
         getFillColor: f => {
           const c = f.properties.code;
-          if (c === hov || c === sel) return [...hexRgb(HL()), 245];
+          if (c === hov || c === sel) return [...hexRgb(ACCENT), 245];
           return [...hexRgb(colorOf(val(c))), 230];
         },
         getLineColor: [125, 151, 179, 200],
         material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [60, 64, 70] },
         transitions: { getElevation: { duration: 450 } },
         updateTriggers: { getElevation: key, getFillColor: [...key, hov, sel] }
-      }),
-      new deck.GeoJsonLayer({
-        id: "ground-outline", data: SHAPES, visible: chg, filled: false, stroked: true,
-        getLineColor: [235, 238, 241, 200], lineWidthMinPixels: 1.2
       })
     ];
   }
@@ -241,54 +191,51 @@
   }
   function set3dView(vs) {                      // one view state shared by both 3D maps
     const { padding, ...rest } = vs;
-    viewState3d = { ...rest, maxPitch: MAXPITCH };
+    viewState3d = rest;
     Object.entries(decks).forEach(([k, d]) => d.setProps({ viewState: { ...rest, padding: overlayPad(k) } }));
     drawGlobe();
   }
 
-  // ---------- Tilt globe: drag it to tilt (up/down) and turn (left/right) the 3D map ----------
-  // Only the viewing angle changes; the map's position and zoom stay put. Double-click resets.
-  const GLOBE_R = 38;
-  function initGlobe() {
-    const el = $("#tiltGlobe");
-    const svg = d3.select(el).append("svg").attr("width", GLOBE_R * 2 + 8).attr("height", GLOBE_R * 2 + 8)
-      .append("g").attr("transform", `translate(${GLOBE_R + 4},${GLOBE_R + 4})`);
-    const grad = d3.select(el).select("svg").append("defs").append("radialGradient").attr("id", "globeShade").attr("cx", "35%").attr("cy", "30%");
-    grad.append("stop").attr("offset", "0%").attr("stop-color", "#6d7b8a");
-    grad.append("stop").attr("offset", "100%").attr("stop-color", "#1b2129");
-    svg.append("circle").attr("r", GLOBE_R).attr("fill", "url(#globeShade)").attr("stroke", "rgba(255,255,255,.35)");
-    svg.append("path").attr("class", "g-grat");
-    svg.append("path").attr("class", "g-ground");
-    svg.append("circle").attr("class", "g-north").attr("r", 4.5);
-    svg.append("text").attr("class", "g-n").attr("text-anchor", "middle").attr("dy", "0.35em").text("N");
-    let drag = null;
-    el.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, p: viewState3d.pitch, b: viewState3d.bearing }; el.setPointerCapture(e.pointerId); el.classList.add("on"); });
-    el.addEventListener("pointermove", e => {
-      if (!drag) return;
-      globeUsed = true;
-      const pitch = Math.max(0, Math.min(MAXPITCH, drag.p + (e.clientY - drag.y) * 0.7));
-      const bearing = drag.b - (e.clientX - drag.x) * 0.9;
-      set3dView({ ...viewState3d, pitch, bearing, transitionDuration: 0 });
-    });
-    const end = () => { drag = null; el.classList.remove("on"); };
-    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
-    el.addEventListener("dblclick", () => set3dView({ ...viewState3d, pitch: VIEWS3D.south.pitch, bearing: VIEWS3D.south.bearing, transitionDuration: 600, transitionInterpolator: new deck.FlyToInterpolator() }));
-    drawGlobe();
-  }
+  // Tilt globe for the 3D map: drag it to tilt (up/down) and turn (left/right)
+  // the view, double-click to reset. Both linked maps follow it.
+  const MAX_PITCH = 60;
   function drawGlobe() {
-    const el = document.getElementById("tiltGlobe");
-    if (!el || !el.firstChild) return;
+    const g = $("#globe"); if (!g) return;
     const { pitch = 0, bearing = 0 } = viewState3d;
-    // Looking down at the north pole = map seen from straight above; tilting moves the view toward the equator
-    const proj = d3.geoOrthographic().scale(GLOBE_R).translate([0, 0]).clipAngle(90).rotate([bearing, -90 + pitch]);
-    const path = d3.geoPath(proj);
-    const g = d3.select(el).select("g");
-    g.select(".g-grat").attr("d", path(d3.geoGraticule().step([30, 30])()));
-    g.select(".g-ground").attr("d", path({ type: "LineString", coordinates: d3.range(0, 361, 5).map(x => [x, 0]) }));
-    const n = proj([180, 0]) || [0, -GLOBE_R];
-    g.select(".g-north").attr("cx", n[0]).attr("cy", n[1]);
-    g.select(".g-n").attr("x", n[0]).attr("y", n[1]);
-    el.title = `Tilt ${Math.round(pitch)}° · turn ${Math.round(((bearing % 360) + 360) % 360)}°\nDrag up/down to tilt, left/right to turn. Double-click to reset.`;
+    const ry = 26 * Math.cos(pitch * Math.PI / 180);
+    g.querySelector(".gl-rot").setAttribute("transform", `rotate(${-bearing})`);
+    g.querySelectorAll(".gl-lat").forEach((e, k) => {
+      const lat = [-0.55, 0, 0.55][k], rr = 26 * Math.sqrt(1 - lat * lat);
+      e.setAttribute("rx", rr); e.setAttribute("ry", Math.max(0.5, rr * Math.cos(pitch * Math.PI / 180)));
+      e.setAttribute("cy", lat * 26 * Math.sin(pitch * Math.PI / 180));
+    });
+    g.querySelector(".gl-mer").setAttribute("ry", 26);
+    g.querySelector(".gl-n").setAttribute("transform", `translate(0,${-ry - 1})`);
+    g.title = `Tilt ${Math.round(pitch)}° · turn ${Math.round(((bearing % 360) + 360) % 360)}°. Drag to tilt and turn, double-click to reset.`;
+  }
+  function initGlobe() {
+    const g = $("#globe");
+    let drag = null;
+    let lastDown = 0;
+    const reset = () => {
+      const home = { ...(sideBySide() ? VIEWS3D.cmp : VIEWS3D.south) };
+      set3dView({ ...home, transitionDuration: 600, transitionInterpolator: new deck.FlyToInterpolator() });
+    };
+    g.addEventListener("pointerdown", e => {
+      const now = Date.now();
+      if (now - lastDown < 350) { lastDown = 0; drag = null; reset(); return; }   // double-click resets
+      lastDown = now;
+      drag = { x: e.clientX, y: e.clientY, vs: { ...viewState3d } }; g.setPointerCapture(e.pointerId); g.classList.add("on");
+    });
+    g.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      set3dView({ ...drag.vs, bearing: drag.vs.bearing - dx * 0.8, pitch: Math.max(0, Math.min(MAX_PITCH, drag.vs.pitch + dy * 0.5)) });
+    });
+    const end = () => { drag = null; g.classList.remove("on"); };
+    g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+
+    drawGlobe();
   }
   function init3d() { make3d("A"); }
   function fly3d(k) {
@@ -296,14 +243,6 @@
   }
   function render3d() {
     if (sideBySide() && !decks.B) make3d("B");
-    // Entering the net-change map tilts the camera low so prisms below the ground are visible;
-    // leaving it restores the previous tilt. You can still tilt freely (right-drag or Ctrl-drag).
-    const chg = changeMode();
-    if (chg !== lastChg && st.view === "3d" && !globeUsed) {
-      if (chg) { pitchBeforeChg = viewState3d.pitch; set3dView({ ...viewState3d, pitch: 74, transitionDuration: 700, transitionInterpolator: new deck.FlyToInterpolator() }); }
-      else if (pitchBeforeChg != null) set3dView({ ...viewState3d, pitch: pitchBeforeChg, transitionDuration: 700, transitionInterpolator: new deck.FlyToInterpolator() });
-    }
-    lastChg = chg;
     Object.entries(decks).forEach(([side, d]) => d.setProps({ layers: layers3d(side) }));
   }
 
@@ -401,7 +340,7 @@
   function renderFlatOne(F) {
     const hov = st.hover, sel = st.area, hi = c => c === hov || c === sel;
     F.g.select(".cmas").selectAll("path")
-      .attr("fill", f => hi(f.properties.code) ? HL() : colorOf(sideVal(f.properties.code, F.side)))
+      .attr("fill", f => hi(f.properties.code) ? ACCENT : colorOf(sideVal(f.properties.code, F.side)))
       .attr("stroke", f => hi(f.properties.code) ? "#7a2e07" : "#7d97b3")
       .attr("stroke-width", f => hi(f.properties.code) ? 2.2 : 0.8);
     F.g.select(".roo")
@@ -447,12 +386,13 @@
     const chg = F.side === "A" && changeMode();
     lab.each(function (d) {
       const [x, y] = inv([d.lx, d.ly]);
-      const dark = !d.moved && d.code !== "ROO" && (chg ? netBin(d.v) >= 2 : binOf(d.v, scaleKey()) >= 4);
+      const b = binOf(d.v, scaleKey());
+      const dark = !d.moved && d.code !== "ROO" && (chg ? (b <= 0 || b >= 6) : b >= 4);
       const g = d3.select(this).classed("dark", dark).attr("transform", `translate(${x},${y}) scale(${1 / k})`);
       g.select(".nm").attr("text-anchor", "middle").attr("y", -2).attr("font-size", 11.5).attr("stroke-width", 3)
         .text(d.code === "ROO" ? "Rest of Ontario" : NAMES[d.code].replace(" (Ontario part)", ""));
       g.select(".nv").attr("text-anchor", "middle").attr("y", 11).attr("font-size", 11).attr("stroke-width", 3)
-        .text((chg ? fmtNet(d.v) : fmtVal(d.v)) + (d.code === "ROO" && !chg ? (st.measure === "count" ? " cases" : " per 1,000") : ""));
+        .text((chg ? pctTxt(d.v) : fmtVal(d.v)) + (d.code === "ROO" && !chg ? (st.measure === "count" ? " cases" : " per 1,000") : ""));
     });
     F.g.select(".leaders").selectAll("line").data(items.filter(d => d.moved), d => d.code)
       .join("line").attr("class", "leader")
@@ -482,9 +422,8 @@
   // ======================================================================
   const lastMode = { A: "", B: "" };
   function renderPanels() {
-    $("#panelB").hidden = !st.cmpOn;   // set first so window A is measured at its real width
+    $("#panelB").hidden = true;   // the A vs B summary now lives inside window A
     renderWindow("A");
-    if (st.cmpOn) renderComparison();
   }
   function renderWindow(w) {
     const win = $(w === "A" ? "#panelA" : "#panelB");
@@ -512,6 +451,8 @@
     body.innerHTML = st.page[w] === 1 ? page1Html(w, me, other) : page2Html(w, me, other);
     if (st.page[w] === 1) {
       drawCharts(w, me, other);
+      seeThrough(body);
+      if (other) bindCmp(body);
       const sel = body.querySelector("select");
       sel.onchange = () => selectArea(sel.value, "panel");
       body.querySelectorAll("[data-action]").forEach(b => b.onclick = () => setMeasure(b.dataset.action));
@@ -531,8 +472,8 @@
       <p>This map shows <b>Ontario Works (OW)</b> and <b>Ontario Disability Support Program (ODSP)</b> caseloads for Ontario's 15 census metropolitan areas (CMAs), every year from 2003 to 2026. Each year is the average of its four quarterly counts (March, June, September and December); 2026 has March only so far.</p>
       <h3>How to use it</h3>
       <ol>
-        <li><b>Drag slider A or slider B</b> along the bottom to pick two years, or press <b>Play</b> to move year A through time. Two linked maps then show year A (top) and year B (bottom). Red zones mark major events; click an event name to jump to it. Arrow keys step one year.</li>
-        <li><b>Compare:</b> this window compares the two years in every chart, and a second window sums up A vs B with the largest regional changes. <b>Swap years</b> flips them. Drag a slider back to <b>Intro</b> to return here.</li>
+        <li><b>One year:</b> drag slider A onto a year (leave B on Intro) for one map and this window's charts and insights for that year. Press <b>Play</b> to watch the map change year by year. Red zones mark major events; click an event name to jump to it. Arrow keys step one year.</li>
+        <li><b>Compare two years:</b> also drag slider B onto a year. Two linked maps then show year A (left) and year B (right), this window adds an A vs B summary (both totals, the change, and the largest regional changes) and compares the two years in every chart. <b>Swap years</b> flips them; drag B back to Intro to leave the comparison, or A back to Intro to return here.</li>
         <li><b>Pick a program</b> with the OW / ODSP switch above the map.</li>
         <li><b>Count or rate:</b> the switch at the top right changes between total cases and cases per 1,000 residents.</li>
         <li><b>Hover</b> over a prism or area for its numbers; <b>click</b> one to see who makes up its caseload.</li>
@@ -562,10 +503,11 @@
       ${other ? `<div class="sec-title">Year A vs year B · overview</div><span class="date-chip">${me.year}</span><span class="vs">vs</span><span class="date-chip b">${other.year}</span>`
         : `<div class="sec-title">Year overview</div><span class="date-chip">${me.year}</span>`}<span class="prog-chip">${PROG_NAME[st.prog]}</span>
       <div class="area-row">Showing <select aria-label="Area">${opts}</select></div>
-      <div class="headline"><span class="big">${Math.round(cases).toLocaleString("en-CA")}</span><span class="unit">cases · ${rate.toFixed(1)} per 1,000 residents</span></div>
+      ${other ? "" : `<div class="headline"><span class="big">${Math.round(cases).toLocaleString("en-CA")}</span><span class="unit">cases · ${rate.toFixed(1)} per 1,000 residents</span></div>
       <div class="qnote">${yearTag(me.year)}${nQ(me.year) < 4 ? " (the rest of the year isn't published yet)" : ""}</div>
-      <div class="delta">${yr ? `<b>${cases >= yr ? "▲" : "▼"} ${Math.abs((cases / yr - 1) * 100).toFixed(1)}%</b> vs ${me.year - 1} · ` : ""}<b>${pctTxt(since)}</b> since 2003${other && other.year !== me.year ? ` · <b>${pctTxt((cases / api.cases(a, other.i) - 1) * 100)}</b> vs ${other.year}` : ""}</div>
-      ${other ? `<div class="headline b-line"><span class="sw-b"></span>${other.year}: <b>${Math.round(api.cases(a, other.i)).toLocaleString("en-CA")}</b> cases · ${api.rate(a, other.i).toFixed(1)} per 1,000</div>` : ""}
+      <div class="delta">${yr ? `<b>${cases >= yr ? "▲" : "▼"} ${Math.abs((cases / yr - 1) * 100).toFixed(1)}%</b> vs ${me.year - 1} · ` : ""}<b>${pctTxt(since)}</b> since 2003${other && other.year !== me.year ? ` · <b>${pctTxt((cases / api.cases(a, other.i) - 1) * 100)}</b> vs ${other.year}` : ""}</div>`}
+      ${other ? cmpHtml() : ""}
+      ${other ? `<div class="sec-title" style="margin-top:14px">Who makes up the caseload · A vs B</div>` : ""}
       <div class="charts${other ? " cmp" : ""}">
         ${other ? `<div class="yr-key"><span><i class="a"></i>A · ${me.year}</span><span><i class="b"></i>B · ${other.year}</span></div>` : ""}
         <div class="chart"><h5>Sex of case head over time${other ? " · A and B marked" : ""}</h5><div class="key"><span><i style="background:var(--series-f)"></i>Female</span><span><i style="background:var(--series-m)"></i>Male</span></div><svg id="${w}-cSex"></svg></div>
@@ -618,7 +560,7 @@
       g.append("path").attr("d", line(male)).attr("fill", "none").attr("stroke", "var(--series-m)").attr("stroke-width", 2);
       if (other && other.year !== me.year)
         g.append("line").attr("x1", x(other.year)).attr("x2", x(other.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "var(--cmp-light)").attr("stroke-dasharray", "2,2");
-      g.append("line").attr("x1", x(me.year)).attr("x2", x(me.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "#f2f2f2").attr("stroke-dasharray", "2,2");
+      g.append("line").attr("x1", x(me.year)).attr("x2", x(me.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", other ? "#519ced" : "#f2f2f2").attr("stroke-width", other ? 1.5 : 1).attr("stroke-dasharray", "2,2");
       const k0 = YEARS.indexOf(me.year);
       [[female, "var(--series-f)"], [male, "var(--series-m)"]].forEach(([s, col]) =>
         g.append("circle").attr("cx", x(me.year)).attr("cy", y(s[k0])).attr("r", 4).attr("fill", col).attr("stroke", "#121417").attr("stroke-width", 2));
@@ -650,6 +592,7 @@
   // Age of case head as a pie: three ordered age groups, light to dark blue,
   // with a 2px gap between slices and a small key that names each slice.
   const PIE_COL = ["#a3cdfa", "#519ced", "#1c5cb0"];
+  const PIE_COL_B = ["#d9d1fb", "#a898f2", "#5b46c9"];   // year B pie: purple, light to dark
   function pie(id, cats, a, i, ref, refY) {
     const el = document.getElementById(id); const w = el.clientWidth, h = 108;
     const g = d3.select(el);
@@ -686,7 +629,7 @@
       const cx = r + 4 + n * (2 * r + 14);
       const arcs = d3.pie().sort(null).value(d => d[key])(vals);
       const pg = g.append("g").attr("transform", `translate(${cx},${cy})`);
-      pg.selectAll("path").data(arcs).join("path").attr("d", d3.arc().innerRadius(0).outerRadius(r)).attr("fill", d => PIE_COL[d.data.k])
+      pg.selectAll("path").data(arcs).join("path").attr("d", d3.arc().innerRadius(0).outerRadius(r)).attr("fill", d => (key === "b" ? PIE_COL_B : PIE_COL)[d.data.k])
         .attr("stroke", "#121417").attr("stroke-width", 2).on("mousemove", (e, d) => tip(e, d.data)).on("mouseleave", hideTip);
       g.append("text").attr("x", cx).attr("y", cy + r + 13).attr("text-anchor", "middle").attr("class", `pie-yr ${key}`).text(`${tag} · ${yr}`);
     });
@@ -696,8 +639,9 @@
     vals.forEach((d, k) => {
       const row = key.append("g").attr("transform", `translate(0,${k * 20 + 6})`).on("mousemove", e => tip(e, d)).on("mouseleave", hideTip);
       row.append("rect").attr("width", w - kx).attr("height", 18).attr("y", -8).attr("fill", "transparent");
-      row.append("rect").attr("width", 9).attr("height", 9).attr("y", -6).attr("rx", 2).attr("fill", PIE_COL[k]);
-      const t = row.append("text").attr("x", 13).attr("y", 2).text(`${d.lab}  `);
+      row.append("rect").attr("width", 5).attr("height", 9).attr("y", -6).attr("rx", 1).attr("fill", PIE_COL[k]);
+      row.append("rect").attr("x", 5).attr("width", 5).attr("height", 9).attr("y", -6).attr("rx", 1).attr("fill", PIE_COL_B[k]);
+      const t = row.append("text").attr("x", 14).attr("y", 2).text(`${d.lab}  `);
       t.append("tspan").attr("class", "val").text(`${Math.round(d.a * 100)}%`);
       t.append("tspan").text(" / ");
       t.append("tspan").attr("class", "val bval").text(`${Math.round(d.b * 100)}%`);
@@ -733,8 +677,10 @@
   // Second window while comparing: A vs B summary, like a scorecard
   // ======================================================================
   let cmpAll = false;
-  function renderComparison() {
-    const win = $("#panelB"), body = win.querySelector(".panel-body");
+  function cmpHtml() {
+    const qn = y => nQ(y) < 4 ? yearTag(y) : "Average of 4 quarters";
+    const sub = i => cnt ? `cases · ${api.rate(st.area, i).toFixed(1)} per 1,000 residents`
+      : `per 1,000 residents · ${Math.round(api.cases(st.area, i)).toLocaleString("en-CA")} cases`;
     const a = st.area, cnt = st.measure === "count";
     const fv = v => cnt ? Math.round(v).toLocaleString("en-CA") : v.toFixed(1);
     const sv = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + fv(Math.abs(v));
@@ -745,19 +691,18 @@
     const maxAbs = Math.max(...rows.map(r => Math.abs(r.d))) || 1;
     const bar = r => {
       const wd = Math.abs(r.d) / maxAbs * 50;
-      return `<span class="dv-bar" style="left:${r.d < 0 ? 50 - wd : 50}%;width:${Math.max(wd, 0.6)}%;background:${r.d < 0 ? NET_DOWN[2] : NET_UP[2]}"></span>`;
+      return `<span class="dv-bar" style="left:${r.d < 0 ? 50 - wd : 50}%;width:${Math.max(wd, 0.6)}%;background:${r.d < 0 ? "rgba(239,79,79,.4)" : "rgba(63,192,107,.4)"};box-shadow:inset 0 0 0 1.5px ${r.d < 0 ? "#ef4f4f" : "#3fc06b"}"></span>`;
     };
-    body.innerHTML = `<div class="panel cmp-panel">
-      <div class="sec-title">A vs B · comparison</div>
-      <div class="cmp-years">${yA()} <span>vs</span> ${yB()}</div>
-      <div class="cmp-sub">${NAMES[a]} · ${PROG_NAME[st.prog]} · ${cnt ? "total cases" : "cases per 1,000 residents"}</div>
+    return `<div class="cmp-block">
+      <div class="cmp-sub">${NAMES[a]} · ${cnt ? "total cases" : "cases per 1,000 residents"}</div>
+      <div class="qnote">${qn(yA())}${yB() !== yA() && qn(yB()) !== qn(yA()) ? ` (${yA()}) · ${qn(yB())} (${yB()})` : ""}</div>
       <div class="tiles">
-        <div class="tile"><div class="tl">A · ${yA()}</div><div class="tv">${fv(vA)}</div></div>
-        <div class="tile b"><div class="tl">B · ${yB()}</div><div class="tv">${fv(vB)}</div></div>
+        <div class="tile"><div class="tl">A · ${yA()}</div><div class="tv">${fv(vA)}</div><div class="tn">${sub(iA())}</div></div>
+        <div class="tile b"><div class="tl">B · ${yB()}</div><div class="tv">${fv(vB)}</div><div class="tn">${sub(iB())}</div></div>
       </div>
-      <div class="tile wide"><div class="tl">A − B · ${yA()} minus ${yB()}</div>
+      <div class="tile wide"><div class="tl">${yA()} minus ${yB()}</div>
         <div class="tv big ${d > 0 ? "up" : d < 0 ? "down" : ""}">${sv(d)}</div>
-        <div class="tn">${vB ? pctTxt((vA / vB - 1) * 100) + " relative to B" : ""} · ${unit}</div></div>
+        <div class="tn">${vB ? pctTxt((vA / vB - 1) * 100) + ` relative to ${yB()}` : ""} · ${unit}</div></div>
       <div class="sec-title" style="margin-top:14px">Largest regional changes</div>
       <div class="dv-head"><span>Decrease</span><span>Increase</span></div>
       <div class="dv-list">${shown.map(r => `<div class="dv-row ${r.c === st.area ? "sel" : ""} ${r.c === st.hover ? "hl" : ""}" data-code="${r.c}">
@@ -765,11 +710,24 @@
           <div class="dv-track"><span class="dv-mid"></span>${bar(r)}</div></div>`).join("")}</div>
       <div class="dv-foot">By absolute change, ${yB()} to ${yA()}. <button class="linkish" id="dvMore">${cmpAll ? "Show top 5" : "Show all 15"}</button></div>
     </div>`;
-    $("#dvMore").onclick = () => { cmpAll = !cmpAll; renderComparison(); };
+  }
+  function bindCmp(body) {
+    $("#dvMore").onclick = () => { cmpAll = !cmpAll; renderWindow("A"); };
     body.querySelectorAll(".dv-row").forEach(el => {
       el.onmouseenter = () => setHover(el.dataset.code, "list");
       el.onmouseleave = () => setHover(null, "list");
       el.onclick = () => selectArea(el.dataset.code === st.area ? "ON" : el.dataset.code, "list");
+    });
+  }
+
+  // Coloured chart fills (pie slices, bars) are see-through with a solid
+  // outline in their own colour. Text, numbers, axes and lines stay solid.
+  function seeThrough(root) {
+    root.querySelectorAll(".chart svg path, .chart svg rect").forEach(el => {
+      if (el.getAttribute("fill") === "transparent") return;
+      const f = getComputedStyle(el).fill;
+      if (!f || f === "none" || f === "rgba(0, 0, 0, 0)") return;
+      el.style.fillOpacity = ".4"; el.style.stroke = f; el.style.strokeWidth = "1.5"; el.style.strokeOpacity = "1";
     });
   }
 
@@ -805,25 +763,19 @@
   // Component G: legend
   // ======================================================================
   function renderLegend() {
-    const key = scaleKey(), f = BINS[key].fmt, ramp = changeMode() ? DIV : RAMP;
-    // net change: ticks at −biggest ... −smallest, 0, +smallest ... +biggest
-    const b = changeMode() ? [...BINS[key].breaks].reverse().map(v => -v).concat([0], BINS[key].breaks) : BINS[key].breaks;
+    const key = scaleKey(), b = BINS[key].breaks, f = BINS[key].fmt, ramp = changeMode() ? DIV : RAMP;
     const labels = ramp.map((_, k) => k === 0 ? `< ${f(b[0])}` : k === ramp.length - 1 ? `${f(b[k - 1])} or more` : `${f(b[k - 1])}–${f(b[k])}`);
     const [, , ye, yl] = span();
     const title = changeMode()
-      ? `Net change in ${st.measure === "count" ? "total cases" : "cases per 1,000"}, ${ye}→${yl}`
+      ? `Change in ${st.measure === "count" ? "total cases" : "cases per 1,000"}, ${ye}→${yl}`
       : st.measure === "count" ? "Total cases" : "Cases per 1,000 residents";
     const yr = sideBySide() ? `${yA()} and ${yB()}` : st.cmpOn && st.mapShows === "B" ? yB() : (isIntro() ? null : yA());
-    const n = ramp.length, w = changeMode() ? 32 : 36;   // swatch + 2px gap
-    const tf = v => key === "count" ? (v >= 1000 ? v / 1000 + "k" : String(v))
-      : key === "changeCount" ? (v === 0 ? "0" : signed(v, a => a >= 1000 ? a / 1000 + "k" : String(a))) : v === 0 ? "0" : f(v);
-    const partial = changeMode() && (yA() === 2026 || yB() === 2026);
+    const n = ramp.length, w = 36;   // 34px swatch + 2px gap
+    const tf = v => key === "count" ? (v >= 1000 ? v / 1000 + "k" : String(v)) : f(v);
     $("#legend").innerHTML = `<h4>${title}${yr && !changeMode() && !sideBySide() ? " · " + yr : ""}</h4>
-      <div class="bar${changeMode() ? " net" : ""}">${ramp.map(c => `<span style="background:${c}"></span>`).join("")}</div>
+      <div class="bar">${ramp.map(c => `<span style="background:${c}"></span>`).join("")}</div>
       <div class="ticks-l" style="width:${n * w}px">${b.map((v, k) => `<span style="left:${(k + 1) * w - 1}px">${tf(v)}</span>`).join("")}</div>
-      ${changeMode() ? `<div class="extra net-key"><span><i style="background:${NET_DOWN[2]}"></i>Net decrease${st.view === "3d" ? " · sinks" : ""}</span><span><i style="background:${NET_UP[2]}"></i>Net increase${st.view === "3d" ? " · rises" : ""}</span></div>` : ""}
-      ${partial ? `<div class="partial">2026 is March only: this compares one quarter with a full-year average</div>` : ""}
-      <div class="extra"><span><i style="background:${GREY}"></i>Rest of Ontario</span><span><i style="background:${HL()}"></i>Highlighted</span></div>`;
+      <div class="extra"><span><i style="background:${GREY}"></i>Rest of Ontario</span><span><i style="background:${ACCENT}"></i>Highlighted</span></div>`;
     $("#legend").title = `${PROG_NAME[st.prog]} · ${st.view === "3d" ? "prism height and colour" : "colour"}${sideBySide() ? " · same scale on both maps" : ""}`;
   }
 
@@ -873,11 +825,6 @@
     bindSlider($("#slider"), track, t => { if (t !== st.t) setT(t); }, true);
     bindSlider($("#sliderB"), trackB, t => { if (t !== st.cmpT) setCmpT(t); }, true);
     $("#play").onclick = togglePlay;
-    $("#playMode").querySelectorAll("button").forEach(b => b.onclick = () => {
-      if (st.playing) togglePlay();
-      playMode = b.dataset.pm; renderPlayMode();
-    });
-    renderPlayMode();
     $("#cmpToggle").onclick = () => setCompare(!st.cmpOn);
     $("#swapYears").onclick = () => { const a = st.t; st.t = st.cmpT; st.cmpT = a; refreshAll(); };
     document.addEventListener("keydown", e => {
@@ -896,9 +843,9 @@
     $("#badge").style.left = posPct(st.t) + "%";
     $("#badge").textContent = "";
     $("#badge").classList.toggle("intro", isIntro());
-    $("#labA").innerHTML = st.cmpOn ? `<b>A</b> · ${yA()}` : "<b>A</b> · Intro";
-    $("#labB").innerHTML = st.cmpOn ? `<b>B</b> · ${yB()}` : "<b>B</b> · Intro";
-    $("#badgeB").classList.toggle("intro", !st.cmpOn);
+    $("#labA").innerHTML = isIntro() ? "<b>A</b> · Intro" : `<b>A</b> · ${yA()}`;
+    $("#labB").innerHTML = st.cmpT ? `<b>B</b> · ${yB()}` : "<b>B</b> · Intro";
+    $("#badgeB").classList.toggle("intro", !st.cmpT);
     $("#swapYears").hidden = !st.cmpOn;
     const sb = $("#sliderB");
     sb.setAttribute("aria-valuenow", yB()); sb.setAttribute("aria-valuetext", String(yB()));
@@ -906,48 +853,22 @@
     $("#badgeB").textContent = "";
     $("#cmpToggle").setAttribute("aria-pressed", st.cmpOn);
   }
-  let playMode = "since";                       // "since": year A runs against 2003; "yoy": 2003→2004, 2004→2005, ...
-  function renderPlayMode() {
-    $("#playMode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.pm === playMode));
-  }
   function togglePlay() {
     if (st.playing) { clearInterval(st.playing); st.playing = null; $("#play").innerHTML = "&#9654; Play"; return; }
-    if (playMode === "yoy") {
-      // B is the earlier year, A the next one; both step forward together on the net-change map
-      if (!(st.cmpOn && st.t === st.cmpT + 1 && st.t < NY)) { st.cmpT = 1; st.t = 2; }
-      if (!st.cmpOn) setCompare(true);
-      st.cmpView = st.mapShows = "change";
-      if (st.view === "flat") initFlat();
-      refreshAll();
-      $("#play").innerHTML = "&#10074;&#10074; Pause";
-      st.playing = setInterval(() => {
-        if (st.t >= NY) return togglePlay();
-        st.cmpT += 1; st.t += 1; refreshAll();
-      }, 1200);
-      return;
-    }
-    // Play runs year A through time against a fixed B of 2003
+    // Play shows one map stepping through the years: B goes back to the intro
     st.t = st.t >= NY || st.t === 0 ? 1 : st.t;
-    if (!st.cmpOn) setCompare(true);
-    st.cmpT = 1; refreshAll();
+    st.cmpT = 0; syncCompare();
     $("#play").innerHTML = "&#10074;&#10074; Pause";
     st.playing = setInterval(() => { if (st.t >= NY) togglePlay(); else setT(st.t + 1); }, 900);
   }
   function renderMapShows() {
-    // Toggle between the two comparison maps: side by side, or one net-change map
     const box = $("#mapShows");
-    box.hidden = !st.cmpOn;
+    box.hidden = true; return;   // the Maps menu was removed: comparing always shows A over B
     if (!st.cmpOn) return;
     const [, , ye, yl] = span();
-    const same = yA() === yB();
-    const opts = [["side", "Side by side"], ["change", same ? "Net change" : `Net change ${ye}→${yl}`]];
-    box.innerHTML = `<span class="ms-lab">Compare as</span><div class="ms-seg" role="group" aria-label="Comparison map">${opts.map(([k, l]) =>
-      `<button data-ms="${k}" aria-pressed="${st.mapShows === k}"${k === "change" && same ? ' disabled title="Pick two different years"' : ""}>${l}</button>`).join("")}</div>`;
-    box.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => {
-      st.cmpView = st.mapShows = b.dataset.ms;
-      if (st.view === "flat") initFlat();
-      refreshAll();
-    });
+    const opts = [["side", "Side by side", "s"], ["A", `${yA()} only`, "a"], ["B", `${yB()} only`, "b"], ["change", yA() === yB() ? "Change" : `Change ${ye}→${yl}`, "c"]];
+    box.innerHTML = `<label for="mapShowsSel">Maps</label><select id="mapShowsSel">${opts.map(([k, l]) => `<option value="${k}"${st.mapShows === k ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    $("#mapShowsSel").onchange = e => { st.mapShows = e.target.value; refreshAll(); };
   }
 
   // ======================================================================
@@ -969,7 +890,11 @@
       const was = lastSide;
       lastSide = side;
       if (!side && decks.B) { decks.B.finalize(); delete decks.B; }
-      if (was !== null) set3dView({ ...viewState3d, zoom: viewState3d.zoom + (side ? -1.2 : 1.2) });
+      if (was !== null) {                       // keep the user's framing, shifted between the solo and comparison defaults
+        const f = side ? VIEWS3D.south : VIEWS3D.cmp, t = side ? VIEWS3D.cmp : VIEWS3D.south;
+        set3dView({ ...viewState3d, longitude: viewState3d.longitude + t.longitude - f.longitude,
+          latitude: viewState3d.latitude + t.latitude - f.latitude, zoom: viewState3d.zoom + t.zoom - f.zoom });
+      }
       if (flats.A) requestAnimationFrame(initFlat);
     }
   }
@@ -978,28 +903,20 @@
     set3dView(viewState3d);
     renderTitle(); renderTimeline(); renderMapShows(); renderLegend(); render3d(); renderFlat(); renderPanels();
   }
-  // Both sliders are always there. At the start both sit on the intro and one
-  // map shows; moving either slider onto a year opens the two-year comparison,
-  // and moving one back onto the intro returns to it.
-  function setT(t) {
-    if (t === 0) { st.t = 0; st.cmpT = 0; if (st.cmpOn) return setCompare(false); return refreshAll(); }
-    st.t = t;
-    if (!st.cmpOn) return setCompare(true);
-    refreshAll();
+  // Both sliders are always there and start on the intro. A on a year with
+  // B on the intro gives one map for that year; B on a year as well opens the
+  // A vs B comparison. A back on the intro returns to the introduction.
+  function syncCompare() {
+    const on = st.t > 0 && st.cmpT > 0;
+    if (on !== st.cmpOn) setCompare(on); else refreshAll();
   }
-  function setCmpT(t) {
-    if (t === 0) return setT(0);
-    st.cmpT = t;
-    if (!st.cmpOn) return setCompare(true);
-    refreshAll();
-  }
+  function setT(t) { st.t = t; if (t === 0) st.cmpT = 0; syncCompare(); }
+  function setCmpT(t) { st.cmpT = t; if (t > 0 && st.t === 0) st.t = t === NY ? NY - 7 : NY; syncCompare(); }
   function setCompare(on) {
     st.cmpOn = on;
     document.body.classList.toggle("comparing", on);
-    if (on && isIntro()) st.t = st.cmpT === NY ? NY - 7 : NY;
-    if (on && (st.cmpT === 0 || st.cmpT === st.t)) st.cmpT = st.t > 7 ? st.t - 7 : NY;
-    if (!on) { st.t = 0; st.cmpT = 0; }
-    st.mapShows = on ? st.cmpView : "A";
+    if (on && st.cmpT === st.t) st.cmpT = st.t > 7 ? st.t - 7 : NY;
+    st.mapShows = on ? "side" : "A";
     if (st.view === "flat") initFlat();   // the map area changed size
     refreshAll();
   }
@@ -1027,8 +944,8 @@
     document.querySelectorAll(".view-btn").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
     $("#about").hidden = v !== "about";
     $("#map3d").hidden = v !== "3d";
+    $("#globe").hidden = v !== "3d";
     $("#mapflat").toggleAttribute("hidden", v !== "flat");
-    $("#tiltGlobe").hidden = v !== "3d";
     applyLayout();
     if (v === "flat") initFlat();
     hideTip(); renderLegend();
@@ -1061,8 +978,7 @@
     document.querySelectorAll("[data-prog]").forEach(b => b.classList.toggle("on", b.dataset.prog === st.prog));
     document.querySelectorAll("[data-measure]").forEach(b => b.classList.toggle("on", b.dataset.measure === st.measure));
     initTimeline();
-    init3d();
-    initGlobe();
+    init3d(); initGlobe();
     const v = (location.hash || "").slice(1);
     setView(["3d", "flat", "about"].includes(v) ? v : "3d");
     setT(0);
