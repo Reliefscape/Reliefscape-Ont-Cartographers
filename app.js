@@ -1,0 +1,926 @@
+/* Ontario Caseload Map: app logic. Components A–G follow the STA313 mock design. */
+(function () {
+  "use strict";
+  const { data: D, shapes: SHAPES, basemap: BASE } = window.APP_DATA;
+  const S = window.STORY;
+  const Q = D.quarters;                         // quarterly data: "2003-03" ... "2026-03"
+  // The map steps by year. Each year's value is the average of every quarter
+  // reported that year (March, June, September, December). 2026 has March only.
+  const YEARS = [...new Set(Q.map(q => +q.slice(0, 4)))];
+  const QOF = YEARS.map(y => Q.map((q, k) => q.startsWith(y + "-") ? k : -1).filter(k => k >= 0));
+  const QLAB = { "03": "Mar", "06": "Jun", "09": "Sep", "12": "Dec" };
+  const avgYear = arr => QOF.map(ks => ks.reduce((t, k) => t + arr[k], 0) / ks.length);
+  const QD = { programs: D.programs, population: D.population };   // raw quarterly data, kept for tooltips
+  D.programs = Object.fromEntries(Object.entries(QD.programs).map(([p, areas]) =>
+    [p, Object.fromEntries(Object.entries(areas).map(([c, f]) =>
+      [c, Object.fromEntries(Object.entries(f).map(([k, a]) => [k, avgYear(a)]))]))]));
+  D.population = Object.fromEntries(Object.entries(QD.population).map(([c, a]) => [c, avgYear(a)]));
+  const YQ = Object.fromEntries(YEARS.map((y, k) => [y, k]));   // year -> index into the yearly arrays
+  const nQ = y => QOF[YQ[y]].length;
+  const yearTag = y => nQ(y) === 4 ? "Average of 4 quarters" : `${QOF[YQ[y]].map(k => QLAB[Q[k].slice(5)]).join(", ")} only`;
+  const NY = YEARS.length;                      // 24
+  const CODES = D.cmas.map(c => c.code);
+  const NAMES = Object.fromEntries(D.cmas.map(c => [c.code, c.name]));
+  NAMES.ROO = "Rest of Ontario";
+  NAMES.ON = "Ontario (all)";
+  const PROG_NAME = { OW: "Ontario Works", ODSP: "ODSP" };
+  const PLACEHOLDER = D.meta.shapes_source === "placeholder_circles";
+  const APPROX_POP = D.meta.population_source === "approximate";
+
+  // ---------- colour scales (component G) ----------
+  const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];   // one-hue sequential
+  const DIV = ["#1757ac", "#519ced", "#b6d5f8", "#e4e4e4", "#f7b9ad", "#e8685b", "#b1271f"];    // decrease <-> increase
+  const BINS = {
+    count: { breaks: [2500, 5000, 10000, 15000, 25000, 50000], fmt: v => v.toLocaleString("en-CA") },
+    rate: { breaks: [10, 15, 20, 25, 30, 35], fmt: v => String(v) },
+    change: { breaks: [-30, -15, -5, 5, 15, 30], fmt: v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%" }
+  };
+  const GREY = "#5d6168";
+  const ACCENT = "#f47230";
+  const binOf = (v, k) => { const b = BINS[k].breaks; let n = 0; while (n < b.length && v >= b[n]) n++; return n; };
+  const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+
+  // ---------- state ----------
+  const st = {
+    view: "3d", prog: "OW", measure: "count",
+    t: 0,                 // main year slider: 0 = intro, 1..24 = 2003..2026
+    cmpOn: false, cmpT: 0,   // year B slider; both sliders start at the intro
+    mapShows: "A",        // while comparing: "A" (main year), "B" (comparison year) or "change"
+    area: "ON", hover: null, page: { A: 1, B: 1 }, playing: null
+  };
+  const isIntro = () => st.t === 0;
+  const yearOf = t => YEARS[Math.max(1, t) - 1];
+  const yA = () => yearOf(st.t), yB = () => yearOf(st.cmpT);
+  const iA = () => YQ[yA()], iB = () => YQ[yB()];
+
+  // ---------- data access ----------
+  const P = () => D.programs[st.prog];
+  const api = {
+    codes: CODES,
+    name: c => NAMES[c],
+    cases: (c, i) => P()[c].cases[i],
+    field: (c, f, i) => P()[c][f][i],
+    rate: (c, i) => P()[c].cases[i] / D.population[c][i] * 1000
+  };
+  const value = (c, i, m = st.measure) => m === "count" ? api.cases(c, i) : api.rate(c, i);
+  const fmtVal = (v, m = st.measure) => v == null ? "n/a" : m === "count" ? Math.round(v).toLocaleString("en-CA") : v.toFixed(1);
+  const pctTxt = v => (v > 0 ? "+" : "") + v.toFixed(0) + "%";
+
+  // What the map is drawing right now
+  const changeMode = () => st.cmpOn && st.mapShows === "change" && yA() !== yB();
+  const span = () => yA() <= yB() ? [iA(), iB(), yA(), yB()] : [iB(), iA(), yB(), yA()];   // earlier -> later
+  const mapI = () => st.cmpOn && st.mapShows === "B" ? iB() : iA();
+  function mapVal(c) {
+    if (changeMode()) { const [e, l] = span(); return (value(c, l) / value(c, e) - 1) * 100; }
+    return value(c, mapI());
+  }
+  const scaleKey = () => changeMode() ? "change" : st.measure;
+  const colorOf = (v) => v == null ? GREY : (changeMode() ? DIV : RAMP)[binOf(v, scaleKey())];
+  const fmtMap = v => changeMode() ? pctTxt(v) : fmtVal(v);
+
+  // ---------- DOM ----------
+  const $ = s => document.querySelector(s);
+  const tip = $("#tooltip");
+  function showTip(html, x, y) {
+    tip.innerHTML = html; tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let left = x + 14, top = y + 14;
+    if (left + r.width > innerWidth - 8) left = x - r.width - 14;
+    if (top + r.height > innerHeight - 8) top = y - r.height - 14;
+    tip.style.left = left + "px"; tip.style.top = top + "px";
+  }
+  const hideTip = () => { tip.hidden = true; };
+  function tipHtml(c) {
+    const line = (y, i) => `<b>${y}</b>: ${Math.round(api.cases(c, i)).toLocaleString("en-CA")} cases · ${api.rate(c, i).toFixed(1)} per 1,000`;
+    const qline = y => `<div class="muted">${y} by quarter: ${QOF[YQ[y]].map(k => `${QLAB[Q[k].slice(5)]} ${Math.round(QD.programs[st.prog][c].cases[k]).toLocaleString("en-CA")}`).join(" · ")}</div>`;
+    let h = `<b>${NAMES[c]}</b> · ${PROG_NAME[st.prog]}<br>${line(yA(), iA())}${isIntro() ? "" : qline(yA())}`;
+    if (st.cmpOn) {
+      const [e, l, ye, yl] = span();
+      h += `${line(yB(), iB())}${qline(yB())}Change ${ye}→${yl}: ${pctTxt((value(c, l) / value(c, e) - 1) * 100)} (${st.measure})`;
+    }
+    if (c === "ROO") h += `<div class="muted">Everything outside the 15 CMAs (Ontario total minus the CMAs). Shown grey, without a prism.</div>`;
+    return h;
+  }
+
+  // ======================================================================
+  // Component C. Maps are drawn by "side": "A" is the main year, "B" the
+  // comparison year. Normally one map is shown; in side-by-side compare
+  // mode two maps sit next to each other with pan, zoom and hover synced.
+  // ======================================================================
+  const sideBySide = () => st.cmpOn && st.mapShows === "side";
+  // value drawn on a given map side
+  function sideVal(c, side) {
+    if (side === "B") return value(c, iB());
+    if (sideBySide()) return value(c, iA());
+    return mapVal(c);
+  }
+  const pick = info => info.object ? (info.layer.id === "roo" ? "ROO" : info.object.properties.code) : null;
+
+  // ---------- 3D: deck.gl prisms extruded from the real CMA outlines ----------
+  const VIEWS3D = {
+    south: { longitude: -79.4, latitude: 42.15, zoom: 6.05, pitch: 55, bearing: -18 },
+    ghz: { longitude: -79.75, latitude: 42.65, zoom: 7.35, pitch: 55, bearing: -18 },
+    all: { longitude: -83.5, latitude: 44.2, zoom: 4.6, pitch: 45, bearing: -8 }
+  };
+  const decks = {};                             // { A: Deck, B: Deck }
+  let viewState3d = { ...VIEWS3D.south };
+  const elevScale = () => changeMode() ? 190000 / 90 : st.measure === "count" ? 190000 / 130000 : 190000 / 45;
+
+  function layers3d(side) {
+    const hov = st.hover, sel = st.area, key = [side, st.prog, st.measure, st.t, st.cmpOn, st.cmpT, st.mapShows];
+    const rooHi = hov === "ROO" || sel === "ROO";
+    const val = c => sideVal(c, side);
+    return [
+      new deck.GeoJsonLayer({
+        id: "neighbours", data: BASE.neighbours, stroked: true, filled: true,
+        getFillColor: [22, 24, 27], getLineColor: [58, 62, 68], lineWidthMinPixels: 0.6
+      }),
+      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [12, 22, 34] }),
+      new deck.GeoJsonLayer({
+        id: "roo", data: BASE.ontario, stroked: true, filled: true, pickable: true,
+        getFillColor: rooHi ? hexRgb("#8a8f96") : hexRgb(GREY),
+        getLineColor: rooHi ? hexRgb(ACCENT) : [20, 22, 25],
+        lineWidthMinPixels: rooHi ? 2.5 : 1,
+        updateTriggers: { getFillColor: [hov, sel], getLineColor: [hov, sel] }
+      }),
+      new deck.GeoJsonLayer({
+        id: "cmas", data: SHAPES, pickable: true, extruded: true, wireframe: true, stroked: true,
+        getElevation: f => Math.abs(val(f.properties.code)) * elevScale(),
+        getFillColor: f => {
+          const c = f.properties.code;
+          if (c === hov || c === sel) return [...hexRgb(ACCENT), 245];
+          return [...hexRgb(colorOf(val(c))), 230];
+        },
+        getLineColor: [125, 151, 179, 200],
+        material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [60, 64, 70] },
+        transitions: { getElevation: { duration: 450 } },
+        updateTriggers: { getElevation: key, getFillColor: [...key, hov, sel] }
+      })
+    ];
+  }
+  function make3d(side) {
+    const el = $(side === "A" ? "#map3d" : "#map3dB");
+    decks[side] = new deck.Deck({
+      parent: el,
+      views: new deck.MapView({ repeat: false }),
+      viewState: viewState3d,
+      onViewStateChange: ({ viewState }) => { set3dView(viewState); },
+      controller: { dragRotate: true, touchRotate: true },
+      layers: layers3d(side),
+      getCursor: ({ isHovering }) => isHovering ? "pointer" : "grab",
+      onHover: info => {
+        const c = pick(info), r = el.getBoundingClientRect();
+        if (c) showTip(tipHtml(c), info.x + r.left, info.y + r.top); else hideTip();
+        setHover(c, "map");
+      },
+      onClick: info => selectArea(pick(info) || "ON", "map")
+    });
+  }
+  // The map fills the screen; the header, windows and sliders float over it.
+  // overlayPad() says how much of each map is covered, so the map centres
+  // itself in the part you can actually see.
+  function overlayPad(side) {
+    const hd = $(".topbar").getBoundingClientRect().bottom;
+    const dk = $("#dock").getBoundingClientRect().right;
+    const tl = window.innerHeight - $("#timeline").getBoundingClientRect().top;
+    const two = sideBySide();
+    return { left: Math.round(dk + 10), right: 10,
+      top: Math.round(!two || side === "A" ? hd + 8 : 8),
+      bottom: Math.round(!two || side === "B" ? tl + 8 : 8) };
+  }
+  function set3dView(vs) {                      // one view state shared by both 3D maps
+    const { padding, ...rest } = vs;
+    viewState3d = rest;
+    Object.entries(decks).forEach(([k, d]) => d.setProps({ viewState: { ...rest, padding: overlayPad(k) } }));
+  }
+  function init3d() { make3d("A"); }
+  function fly3d(k) {
+    set3dView({ ...VIEWS3D[k], transitionDuration: 900, transitionInterpolator: new deck.FlyToInterpolator() });
+  }
+  function render3d() {
+    if (sideBySide() && !decks.B) make3d("B");
+    Object.entries(decks).forEach(([side, d]) => d.setProps({ layers: layers3d(side) }));
+  }
+
+  // ---------- Flat: D3 choropleth with names and values on the map ----------
+  // d3 uses spherical winding (clockwise outer rings); GeoJSON from R/sf and mapshaper
+  // (RFC 7946) is counter-clockwise, so reverse any ring that would cover the globe.
+  function rewindForD3(fc) {
+    const out = JSON.parse(JSON.stringify(fc));
+    const feats = out.type === "FeatureCollection" ? out.features : [out];
+    feats.forEach(f => {
+      const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [];
+      polys.forEach(poly => poly.forEach((ring, k) => {
+        const area = d3.geoArea({ type: "Polygon", coordinates: [ring] });
+        if ((k === 0 && area > 2 * Math.PI) || (k > 0 && area < 2 * Math.PI)) ring.reverse();
+      }));
+    });
+    return out;
+  }
+  const SHAPES_D3 = rewindForD3(SHAPES);
+  const ONT_D3 = rewindForD3(BASE.ontario);
+  const FLAT_BOUNDS = {
+    all: [[-95.2, 41.6], [-74.3, 56.9]],
+    south: [[-83.3, 41.6], [-74.3, 46.9]],
+    ghz: [[-81.2, 42.75], [-78.2, 44.6]]
+  };
+  const flats = {};                             // { A: flat map, B: flat map }
+  let flatZoomKey = "south", syncing = false;
+
+  function makeFlat(side) {
+    const svgEl = $(side === "A" ? "#mapflat" : "#mapflatB");
+    const svg = d3.select(svgEl);
+    const F = { side, svg, k: 1, t: d3.zoomIdentity };
+    const { width, height } = svgEl.getBoundingClientRect();
+    F.proj = d3.geoConicConformal().parallels([44.5, 49]).rotate([84, 0]).fitExtent([[20, 20], [width - 20, height - 20]], ONT_D3);
+    const path = d3.geoPath(F.proj);
+    svg.selectAll("*").remove();
+    const g = F.g = svg.append("g");
+    g.append("g").selectAll("path").data(BASE.neighbours.features).join("path")
+      .attr("d", path).attr("fill", "#16181b").attr("stroke", "#3a3e44").attr("stroke-width", 0.6).attr("vector-effect", "non-scaling-stroke");
+    g.append("g").selectAll("path").data(BASE.lakes.features).join("path")
+      .attr("d", path).attr("fill", "#0c1622").attr("stroke", "none").style("pointer-events", "none");
+    g.append("path").datum(ONT_D3).attr("class", "roo").attr("d", path)
+      .attr("fill", GREY).attr("stroke", "#141619").attr("stroke-width", 1).attr("vector-effect", "non-scaling-stroke")
+      .style("cursor", "pointer")
+      .on("mousemove", e => { showTip(tipHtml("ROO"), e.clientX, e.clientY); setHover("ROO", "map"); })
+      .on("mouseleave", () => { hideTip(); setHover(null, "map"); })
+      .on("click", e => { e.stopPropagation(); selectArea("ROO", "map"); });
+    g.append("g").attr("class", "cmas").selectAll("path").data(SHAPES_D3.features).join("path")
+      .attr("d", path).attr("stroke", "#7d97b3").attr("stroke-width", 0.8).attr("vector-effect", "non-scaling-stroke")
+      .style("cursor", "pointer")
+      .on("mousemove", (e, f) => { showTip(tipHtml(f.properties.code), e.clientX, e.clientY); setHover(f.properties.code, "map"); })
+      .on("mouseleave", () => { hideTip(); setHover(null, "map"); })
+      .on("click", (e, f) => { e.stopPropagation(); selectArea(f.properties.code, "map"); });
+    g.append("g").attr("class", "leaders");
+    g.append("g").attr("class", "labels");
+    F.zoom = d3.zoom().scaleExtent([0.3, 60]).on("zoom", e => {
+      F.t = e.transform; F.k = e.transform.k;
+      g.attr("transform", e.transform);
+      placeLabels(F);
+      if (!syncing && e.sourceEvent) {          // user panned/zoomed this map: mirror it on the other
+        syncing = true;
+        Object.values(flats).forEach(o => { if (o !== F) o.svg.call(o.zoom.transform, e.transform); });
+        syncing = false;
+      }
+    });
+    svg.call(F.zoom).on("dblclick.zoom", null);
+    svg.on("click", () => selectArea("ON", "map"));
+    flats[side] = F;
+    renderFlatOne(F);
+    zoomFlatOne(F, flatZoomKey, 0);
+  }
+
+  // Free screen area for the map (outside the floating panels and controls)
+  function freeBox(F) {
+    const { width, height } = F.svg.node().getBoundingClientRect();
+    const p = overlayPad(F.side);
+    return [p.left + 10, p.top + 10, width - p.right - 10, height - p.bottom - 10];
+  }
+  function zoomFlatOne(F, k, dur) {
+    const [L, T, R, B] = freeBox(F);
+    const [[x0, y0], [x1, y1]] = FLAT_BOUNDS[k].map(p => F.proj(p));
+    const bx0 = Math.min(x0, x1), bx1 = Math.max(x0, x1), by0 = Math.min(y0, y1), by1 = Math.max(y0, y1);
+    const s = Math.min((R - L) / (bx1 - bx0), (B - T) / (by1 - by0));
+    const tr = d3.zoomIdentity.translate((L + R) / 2 - s * (bx0 + bx1) / 2, (T + B) / 2 - s * (by0 + by1) / 2).scale(s);
+    (dur ? F.svg.transition().duration(dur) : F.svg).call(F.zoom.transform, tr);
+  }
+  function zoomFlat(k, dur = 750) { flatZoomKey = k; Object.values(flats).forEach(F => zoomFlatOne(F, k, dur)); }
+  function initFlat() {
+    Object.keys(flats).forEach(k => delete flats[k]);
+    makeFlat("A");
+    if (sideBySide()) makeFlat("B");
+  }
+
+  function renderFlatOne(F) {
+    const hov = st.hover, sel = st.area, hi = c => c === hov || c === sel;
+    F.g.select(".cmas").selectAll("path")
+      .attr("fill", f => hi(f.properties.code) ? ACCENT : colorOf(sideVal(f.properties.code, F.side)))
+      .attr("stroke", f => hi(f.properties.code) ? "#7a2e07" : "#7d97b3")
+      .attr("stroke-width", f => hi(f.properties.code) ? 2.2 : 0.8);
+    F.g.select(".roo")
+      .attr("fill", hi("ROO") ? "#8a8f96" : GREY)
+      .attr("stroke", hi("ROO") ? ACCENT : "#141619")
+      .attr("stroke-width", hi("ROO") ? 2.5 : 1);
+    placeLabels(F);
+  }
+  function renderFlat() {
+    if (!flats.A) return;
+    if (sideBySide() !== !!flats.B) { if (st.view === "flat") initFlat(); else Object.keys(flats).forEach(k => delete flats[k]); return; }
+    Object.values(flats).forEach(renderFlatOne);
+  }
+
+  // Labels are drawn at screen size (divided by zoom) and nudged apart greedily,
+  // with leader lines, so the dense Golden Horseshoe stays readable.
+  function placeLabels(F) {
+    const k = F.k, T = F.t;
+    const items = SHAPES.features.map(f => ({ code: f.properties.code, ll: f.properties.centroid }))
+      .concat([{ code: "ROO", ll: [-86.2, 50.2] }]);
+    items.forEach(d => {
+      const p = F.proj(d.ll); d.x = p[0]; d.y = p[1];
+      d.sx = T.applyX(d.x); d.sy = T.applyY(d.y);
+      d.v = sideVal(d.code, F.side);
+    });
+    items.sort((a, b) => (a.code === "ROO") - (b.code === "ROO") || Math.abs(value(b.code, iA())) - Math.abs(value(a.code, iA())));
+    const placed = [];
+    const W = d => Math.max(NAMES[d.code].length * 6.4, 44) + 6, H = 28;
+    const overlaps = r => placed.some(o => !(r.x1 < o.x0 || r.x0 > o.x1 || r.y1 < o.y0 || r.y0 > o.y1));
+    const cands = [[0, 0], [0, -34], [0, 34], [70, 0], [-70, 0], [60, -34], [-60, -34], [60, 34], [-60, 34], [0, -64], [0, 64], [110, -20], [-110, -20], [110, 30], [-110, 30], [0, -96], [0, 96]];
+    items.forEach(d => {
+      const w = W(d);
+      for (const [dx, dy] of cands) {
+        const cx = d.sx + dx, cy = d.sy + dy;
+        const r = { x0: cx - w / 2, x1: cx + w / 2, y0: cy - H / 2, y1: cy + H / 2 };
+        if (!overlaps(r)) { placed.push(r); d.lx = cx; d.ly = cy; d.moved = dx !== 0 || dy !== 0; return; }
+      }
+      d.lx = d.sx; d.ly = d.sy; d.moved = false;
+    });
+    const inv = t => [(t[0] - T.x) / k, (t[1] - T.y) / k];
+    const lab = F.g.select(".labels").selectAll("g.flat-label").data(items, d => d.code)
+      .join(enter => { const g = enter.append("g").attr("class", "flat-label"); g.append("text").attr("class", "nm"); g.append("text").attr("class", "nv"); return g; });
+    const chg = F.side === "A" && changeMode();
+    lab.each(function (d) {
+      const [x, y] = inv([d.lx, d.ly]);
+      const b = binOf(d.v, scaleKey());
+      const dark = !d.moved && d.code !== "ROO" && (chg ? (b <= 0 || b >= 6) : b >= 4);
+      const g = d3.select(this).classed("dark", dark).attr("transform", `translate(${x},${y}) scale(${1 / k})`);
+      g.select(".nm").attr("text-anchor", "middle").attr("y", -2).attr("font-size", 11.5).attr("stroke-width", 3)
+        .text(d.code === "ROO" ? "Rest of Ontario" : NAMES[d.code].replace(" (Ontario part)", ""));
+      g.select(".nv").attr("text-anchor", "middle").attr("y", 11).attr("font-size", 11).attr("stroke-width", 3)
+        .text((chg ? pctTxt(d.v) : fmtVal(d.v)) + (d.code === "ROO" && !chg ? (st.measure === "count" ? " cases" : " per 1,000") : ""));
+    });
+    F.g.select(".leaders").selectAll("line").data(items.filter(d => d.moved), d => d.code)
+      .join("line").attr("class", "leader")
+      .attr("x1", d => d.x).attr("y1", d => d.y)
+      .attr("x2", d => inv([d.lx, d.ly])[0]).attr("y2", d => inv([d.lx, d.ly + (d.ly > d.sy ? -14 : 14)])[1]);
+  }
+
+  // ======================================================================
+  // Linked highlighting (map <-> lists in both windows)
+  // ======================================================================
+  function setHover(c, from) {
+    if (st.hover === c) return;
+    st.hover = c;
+    render3d(); renderFlat();
+    document.querySelectorAll(".list .li[data-code], .dv-row[data-code]").forEach(el => el.classList.toggle("hl", el.dataset.code === c));
+    if (c && from === "map") document.querySelectorAll(`.list .li[data-code="${c}"]`).forEach(r => r.scrollIntoView({ block: "nearest" }));
+  }
+  function selectArea(c, from) {
+    st.area = c || "ON";
+    render3d(); renderFlat(); renderPanels();
+    if (from === "map") document.querySelectorAll(`.list .li[data-code="${st.area}"]`).forEach(r => r.scrollIntoView({ block: "nearest" }));
+  }
+
+  // ======================================================================
+  // Component B: story windows. Window A follows the main year slider,
+  // window B follows the comparison year slider.
+  // ======================================================================
+  const lastMode = { A: "", B: "" };
+  function renderPanels() {
+    $("#panelB").hidden = !st.cmpOn;   // set first so window A is measured at its real width
+    renderWindow("A");
+    if (st.cmpOn) renderComparison();
+  }
+  function renderWindow(w) {
+    const win = $(w === "A" ? "#panelA" : "#panelB");
+    const body = win.querySelector(".panel-body");
+    const intro = w === "A" && isIntro();
+    const mode = intro ? "intro" : "p" + st.page[w];
+    const keep = mode === lastMode[w] ? body.scrollTop : 0;
+    lastMode[w] = mode;
+    requestAnimationFrame(() => { body.scrollTop = keep; });
+    const pager = win.querySelector(".pager");
+    if (intro) {
+      body.innerHTML = introHtml();
+      pager.hidden = true;
+      body.querySelector(".cta").onclick = () => setT(NY);
+      return;
+    }
+    pager.hidden = false;
+    win.querySelector(".pg-label").textContent = `${st.page[w]} of 2`;
+    win.querySelector(".pg-prev").disabled = st.page[w] === 1;
+    win.querySelector(".pg-next").disabled = st.page[w] === 2;
+    win.querySelector(".pg-prev").onclick = () => { st.page[w] = 1; renderWindow(w); };
+    win.querySelector(".pg-next").onclick = () => { st.page[w] = 2; renderWindow(w); };
+    const me = w === "A" ? { year: yA(), i: iA() } : { year: yB(), i: iB() };
+    const other = st.cmpOn && !isIntro() ? (w === "A" ? { year: yB(), i: iB() } : { year: yA(), i: iA() }) : null;
+    body.innerHTML = st.page[w] === 1 ? page1Html(w, me, other) : page2Html(w, me, other);
+    if (st.page[w] === 1) {
+      drawCharts(w, me, other);
+      const sel = body.querySelector("select");
+      sel.onchange = () => selectArea(sel.value, "panel");
+      body.querySelectorAll("[data-action]").forEach(b => b.onclick = () => setMeasure(b.dataset.action));
+    } else {
+      body.querySelectorAll(".li[data-code]").forEach(el => {
+        el.onmouseenter = () => setHover(el.dataset.code, "list");
+        el.onmouseleave = () => setHover(null, "list");
+        el.onclick = () => selectArea(el.dataset.code === st.area ? "ON" : el.dataset.code, "list");
+      });
+    }
+  }
+
+  function introHtml() {
+    return `<div class="intro">
+      <span class="date-chip">Introduction</span>
+      <h2>Where are Ontario's social assistance caseloads, and how have they changed?</h2>
+      <p>This map shows <b>Ontario Works (OW)</b> and <b>Ontario Disability Support Program (ODSP)</b> caseloads for Ontario's 15 census metropolitan areas (CMAs), every year from 2003 to 2026. Each year is the average of its four quarterly counts (March, June, September and December); 2026 has March only so far.</p>
+      <h3>How to use it</h3>
+      <ol>
+        <li><b>Drag slider A or slider B</b> along the bottom to pick two years, or press <b>Play</b> to move year A through time. Two linked maps then show year A (top) and year B (bottom). Red zones mark major events; click an event name to jump to it. Arrow keys step one year.</li>
+        <li><b>Compare:</b> this window compares the two years in every chart, and a second window sums up A vs B with the largest regional changes. <b>Swap years</b> flips them, and the <b>Maps</b> menu can show one year, or the change between them. Drag a slider back to <b>Intro</b> to return here.</li>
+        <li><b>Pick a program</b> with the OW / ODSP switch above the map.</li>
+        <li><b>Count or rate:</b> the switch at the top right changes between total cases and cases per 1,000 residents.</li>
+        <li><b>Hover</b> over a prism or area for its numbers; <b>click</b> one to see who makes up its caseload.</li>
+        <li>Page 2 of the window lists every area. Hovering a row highlights it on the map.</li>
+        <li>Switch between the <b>3D Map</b> and the <b>Flat Map</b> in the header; drag to pan, scroll to zoom, and right-drag to tilt the 3D map.</li>
+      </ol>
+      <h3>Limitations</h3>
+      <ul>
+        <li>Counts are <b>cases</b> (a person or a family), not individuals, and active cases, not applications.</li>
+        <li>Areas follow Statistics Canada CMA boundaries, not Ontario's 444 municipalities. Everything else is the grey <b>Rest of Ontario</b> (Ontario total minus the 15 CMAs).</li>
+        <li>City-level data starts in 2003.</li>
+      </ul>
+      <button class="cta">Start at the latest year →</button>
+    </div>`;
+  }
+
+  function page1Html(w, me, other) {
+    const i = me.i, a = st.area;
+    const cases = api.cases(a, i), rate = api.rate(a, i);
+    const yr = i >= 1 ? api.cases(a, i - 1) : null;
+    const opts = ["ON", ...CODES.slice().sort((x, y) => NAMES[x].localeCompare(NAMES[y])), "ROO"]
+      .map(c => `<option value="${c}" ${c === a ? "selected" : ""}>${NAMES[c]}</option>`).join("");
+    const story = S.buildStory({ year: me.year, i, prog: st.prog, progName: PROG_NAME[st.prog], measure: st.measure, area: a, api, other });
+    const since = (cases / api.cases(a, 0) - 1) * 100;
+    const ref = other ? other.year : 2003;
+    return `<div class="panel">
+      ${other ? `<div class="sec-title">Year A vs year B · overview</div><span class="date-chip">${me.year}</span><span class="vs">vs</span><span class="date-chip b">${other.year}</span>`
+        : `<div class="sec-title">Year overview</div><span class="date-chip">${me.year}</span>`}<span class="prog-chip">${PROG_NAME[st.prog]}</span>
+      <div class="area-row">Showing <select aria-label="Area">${opts}</select></div>
+      <div class="headline"><span class="big">${Math.round(cases).toLocaleString("en-CA")}</span><span class="unit">cases · ${rate.toFixed(1)} per 1,000 residents</span></div>
+      <div class="qnote">${yearTag(me.year)}${nQ(me.year) < 4 ? " (the rest of the year isn't published yet)" : ""}</div>
+      <div class="delta">${yr ? `<b>${cases >= yr ? "▲" : "▼"} ${Math.abs((cases / yr - 1) * 100).toFixed(1)}%</b> vs ${me.year - 1} · ` : ""}<b>${pctTxt(since)}</b> since 2003${other && other.year !== me.year ? ` · <b>${pctTxt((cases / api.cases(a, other.i) - 1) * 100)}</b> vs ${other.year}` : ""}</div>
+      ${other ? `<div class="headline b-line"><span class="sw-b"></span>${other.year}: <b>${Math.round(api.cases(a, other.i)).toLocaleString("en-CA")}</b> cases · ${api.rate(a, other.i).toFixed(1)} per 1,000</div>` : ""}
+      <div class="charts${other ? " cmp" : ""}">
+        ${other ? `<div class="yr-key"><span><i class="a"></i>A · ${me.year}</span><span><i class="b"></i>B · ${other.year}</span></div>` : ""}
+        <div class="chart"><h5>Sex of case head over time${other ? " · A and B marked" : ""}</h5><div class="key"><span><i style="background:var(--series-f)"></i>Female</span><span><i style="background:var(--series-m)"></i>Male</span></div><svg id="${w}-cSex"></svg></div>
+        <div class="chart"><h5>Age of case head</h5><svg id="${w}-cAge"></svg></div>
+        <div class="chart"><h5>Family type</h5><svg id="${w}-cFam"></svg></div>
+        <div class="chart"><h5>Family size (people)</h5><svg id="${w}-cSize"></svg></div>
+      </div>
+      ${other ? "" : `<div class="key" style="margin:2px 0 0">Dashed lines on the bars: ${ref} share</div>`}
+      <div class="reveals"><h3>What this data reveals</h3>${story.map(p => `<p class="${p.cls}">${p.html}</p>`).join("")}</div>
+    </div>`;
+  }
+
+  function page2Html(w, me, other) {
+    const i = me.i;
+    const rows = CODES.map(c => ({ c, v: value(c, i) })).sort((a, b) => b.v - a.v);
+    const max = Math.max(...rows.map(r => r.v));
+    const chg = c => other && other.year !== me.year ? `<span class="chg">${pctTxt((value(c, i) / value(c, other.i) - 1) * 100)} vs ${other.year}</span>` : "";
+    const scaleColor = v => RAMP[binOf(v, st.measure)];
+    const li = r => `<div class="li ${r.c === st.area ? "sel" : ""} ${r.c === st.hover ? "hl" : ""}" data-code="${r.c}">
+        <span>${NAMES[r.c]}${chg(r.c)}</span><span class="v">${fmtVal(r.v)}</span>
+        <span class="bar" style="width:${Math.max(2, r.v / max * 100)}%;background:${scaleColor(r.v)}"></span></div>`;
+    const roo = value("ROO", i), on = value("ON", i);
+    return `<div class="list-title">${me.year} caseloads <span class="win-tag">${w === "A" ? (st.cmpOn ? "Main year" : "Selected year") : "Comparison year"}</span></div>
+      <div class="list-sub">${PROG_NAME[st.prog]} · ${yearTag(me.year).toLowerCase()} · ${st.measure === "count" ? "total cases" : "cases per 1,000 residents"} · hover a row to find it on the map, click to select</div>
+      <div class="list">
+        ${rows.map(li).join("")}
+        <div class="li roo ${st.area === "ROO" ? "sel" : ""} ${st.hover === "ROO" ? "hl" : ""}" data-code="ROO"><span>Rest of Ontario (outside the CMAs)${chg("ROO")}</span><span class="v">${fmtVal(roo)}</span>
+          <span class="bar" style="width:${Math.max(2, roo / max * 100)}%;background:${GREY}"></span></div>
+        <div class="li total"><span>Ontario total${chg("ON")}</span><span class="v">${fmtVal(on)}</span><span class="bar"></span></div>
+      </div>`;
+  }
+
+  // ---------- small charts ----------
+  function drawCharts(w, me, other) {
+    const i = me.i, a = st.area;
+    (function () {
+      const el = document.getElementById(`${w}-cSex`); const W = el.clientWidth, h = 108;
+      const m = { l: 30, r: 6, t: 6, b: 16 };
+      const g = d3.select(el);
+      const male = YEARS.map(y => P()[a].male[YQ[y]]), female = YEARS.map(y => P()[a].female[YQ[y]]);
+      const x = d3.scaleLinear([YEARS[0], YEARS[NY - 1]], [m.l, W - m.r]);
+      const y = d3.scaleLinear([0, d3.max([...male, ...female]) * 1.08], [h - m.b, m.t]).nice();
+      g.append("g").attr("class", "grid").selectAll("line").data(y.ticks(3)).join("line")
+        .attr("x1", m.l).attr("x2", W - m.r).attr("y1", y).attr("y2", y);
+      g.append("g").selectAll("text").data(y.ticks(3)).join("text").attr("x", m.l - 4).attr("y", d => y(d) + 3)
+        .attr("text-anchor", "end").text(d3.format("~s"));
+      [2003, 2010, 2020].forEach(yy => g.append("text").attr("x", x(yy)).attr("y", h - 3).attr("text-anchor", "middle").text(yy));
+      const line = s => d3.line().x((_, k) => x(YEARS[k])).y(v => y(v))(s);
+      g.append("path").attr("d", line(female)).attr("fill", "none").attr("stroke", "var(--series-f)").attr("stroke-width", 2);
+      g.append("path").attr("d", line(male)).attr("fill", "none").attr("stroke", "var(--series-m)").attr("stroke-width", 2);
+      if (other && other.year !== me.year)
+        g.append("line").attr("x1", x(other.year)).attr("x2", x(other.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "var(--cmp-light)").attr("stroke-dasharray", "2,2");
+      g.append("line").attr("x1", x(me.year)).attr("x2", x(me.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "#f2f2f2").attr("stroke-dasharray", "2,2");
+      const k0 = YEARS.indexOf(me.year);
+      [[female, "var(--series-f)"], [male, "var(--series-m)"]].forEach(([s, col]) =>
+        g.append("circle").attr("cx", x(me.year)).attr("cy", y(s[k0])).attr("r", 4).attr("fill", col).attr("stroke", "#121417").attr("stroke-width", 2));
+      const hl = g.append("line").attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "#aaa").attr("opacity", 0);
+      g.append("rect").attr("x", m.l).attr("y", 0).attr("width", W - m.l - m.r).attr("height", h).attr("fill", "transparent")
+        .on("mousemove", e => {
+          const yy = Math.round(x.invert(d3.pointer(e)[0])), k = YEARS.indexOf(Math.max(YEARS[0], Math.min(YEARS[NY - 1], yy)));
+          hl.attr("x1", x(YEARS[k])).attr("x2", x(YEARS[k])).attr("opacity", 1);
+          showTip(`<b>${YEARS[k]}</b> · ${NAMES[a]}<br>Female: ${Math.round(female[k]).toLocaleString("en-CA")}<br>Male: ${Math.round(male[k]).toLocaleString("en-CA")}`, e.clientX, e.clientY);
+        })
+        .on("mouseleave", () => { hl.attr("opacity", 0); hideTip(); });
+    })();
+    const ref = other ? other.i : 0, refY = other ? other.year : 2003;
+    const AGE = [["<25", "age24"], ["25–54", "age2554"], ["55+", "age55"]];
+    const FAM = [["Single", "fts"], ["Sole parent", "ftsp"], ["Couple", "ftc"]];
+    const SIZE = [["1", "fs1"], ["2", "fs2"], ["3+", "fs3"]];
+    if (other) {
+      // merged comparison window: every chart shows year A against year B
+      pie2(`${w}-cAge`, AGE, a, i, other.i, me.year, other.year);
+      bars2(`${w}-cFam`, FAM, a, i, other.i, me.year, other.year);
+      bars2(`${w}-cSize`, SIZE, a, i, other.i, me.year, other.year);
+      return;
+    }
+    pie(`${w}-cAge`, AGE, a, i, ref, refY);
+    bars(`${w}-cFam`, FAM, a, i, ref, refY);
+    bars(`${w}-cSize`, SIZE, a, i, ref, refY);
+  }
+
+  // Age of case head as a pie: three ordered age groups, light to dark blue,
+  // with a 2px gap between slices and a small key that names each slice.
+  const PIE_COL = ["#a3cdfa", "#519ced", "#1c5cb0"];
+  function pie(id, cats, a, i, ref, refY) {
+    const el = document.getElementById(id); const w = el.clientWidth, h = 108;
+    const g = d3.select(el);
+    const total = api.cases(a, i);
+    const vals = cats.map(([lab, f], k) => ({ lab, k, v: api.field(a, f, i), v0: api.field(a, f, ref) / api.cases(a, ref) }));
+    const r = Math.max(26, Math.min(44, (w - 66) / 2)), cx = r + 4, cy = h / 2;
+    const arcs = d3.pie().sort(null).value(d => d.v)(vals);
+    const arc = d3.arc().innerRadius(0).outerRadius(r);
+    const pg = g.append("g").attr("transform", `translate(${cx},${cy})`);
+    const tip = (e, d) => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${Math.round(d.v).toLocaleString("en-CA")} cases (${(d.v / total * 100).toFixed(1)}%)<br><span class="muted">${refY}: ${(d.v0 * 100).toFixed(1)}%</span>`, e.clientX, e.clientY);
+    pg.selectAll("path").data(arcs).join("path").attr("d", arc).attr("fill", d => PIE_COL[d.data.k])
+      .attr("stroke", "#121417").attr("stroke-width", 2).style("cursor", "default")
+      .on("mousemove", (e, d) => tip(e, d.data)).on("mouseleave", hideTip);
+    const kx = cx + r + 8, kw = w - kx;
+    const key = g.append("g").attr("transform", `translate(${kx},${cy - 30})`);
+    vals.forEach((d, k) => {
+      const row = key.append("g").attr("transform", `translate(0,${k * 24})`).on("mousemove", e => tip(e, d)).on("mouseleave", hideTip);
+      row.append("rect").attr("width", kw).attr("height", 20).attr("y", -6).attr("fill", "transparent");
+      row.append("rect").attr("width", 9).attr("height", 9).attr("y", -1).attr("rx", 2).attr("fill", PIE_COL[k]);
+      row.append("text").attr("x", 13).attr("y", 7).text(d.lab);
+      row.append("text").attr("class", "val").attr("x", 13).attr("y", 18).text(`${Math.round(d.v / total * 100)}%`);
+    });
+  }
+
+  // Year A beside year B: two pies with one shared key
+  function pie2(id, cats, a, iA_, iB_, yA_, yB_) {
+    const el = document.getElementById(id); const w = el.clientWidth, h = 108;
+    const g = d3.select(el);
+    const share = (f, i) => api.field(a, f, i) / api.cases(a, i);
+    const vals = cats.map(([lab, f], k) => ({ lab, k, a: share(f, iA_), b: share(f, iB_) }));
+    const r = Math.max(24, Math.min(36, (w - 120) / 4)), cy = r + 4;
+    const tip = (e, d) => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${yA_} (A): ${(d.a * 100).toFixed(1)}%<br>${yB_} (B): ${(d.b * 100).toFixed(1)}%<br><span class="muted">Change: ${((d.a - d.b) * 100 >= 0 ? "+" : "")}${((d.a - d.b) * 100).toFixed(1)} points</span>`, e.clientX, e.clientY);
+    [["a", yA_, "A"], ["b", yB_, "B"]].forEach(([key, yr, tag], n) => {
+      const cx = r + 4 + n * (2 * r + 14);
+      const arcs = d3.pie().sort(null).value(d => d[key])(vals);
+      const pg = g.append("g").attr("transform", `translate(${cx},${cy})`);
+      pg.selectAll("path").data(arcs).join("path").attr("d", d3.arc().innerRadius(0).outerRadius(r)).attr("fill", d => PIE_COL[d.data.k])
+        .attr("stroke", "#121417").attr("stroke-width", 2).on("mousemove", (e, d) => tip(e, d.data)).on("mouseleave", hideTip);
+      g.append("text").attr("x", cx).attr("y", cy + r + 13).attr("text-anchor", "middle").attr("class", `pie-yr ${key}`).text(`${tag} · ${yr}`);
+    });
+    const kx = 2 * (2 * r + 14) + 2;
+    const key = g.append("g").attr("transform", `translate(${kx},${cy - 26})`);
+    key.append("text").attr("x", 13).attr("y", -6).attr("class", "kh").text("A / B");
+    vals.forEach((d, k) => {
+      const row = key.append("g").attr("transform", `translate(0,${k * 20 + 6})`).on("mousemove", e => tip(e, d)).on("mouseleave", hideTip);
+      row.append("rect").attr("width", w - kx).attr("height", 18).attr("y", -8).attr("fill", "transparent");
+      row.append("rect").attr("width", 9).attr("height", 9).attr("y", -6).attr("rx", 2).attr("fill", PIE_COL[k]);
+      const t = row.append("text").attr("x", 13).attr("y", 2).text(`${d.lab}  `);
+      t.append("tspan").attr("class", "val").text(`${Math.round(d.a * 100)}%`);
+      t.append("tspan").text(" / ");
+      t.append("tspan").attr("class", "val bval").text(`${Math.round(d.b * 100)}%`);
+    });
+  }
+
+  // Year A beside year B: grouped bars of each category's share
+  function bars2(id, cats, a, iA_, iB_, yA_, yB_) {
+    const el = document.getElementById(id); const w = el.clientWidth, h = 108;
+    const m = { l: 4, r: 4, t: 14, b: 16 };
+    const g = d3.select(el);
+    const share = (f, i) => api.field(a, f, i) / api.cases(a, i);
+    const vals = cats.map(([lab, f]) => ({ lab, a: share(f, iA_), b: share(f, iB_), na: api.field(a, f, iA_), nb: api.field(a, f, iB_) }));
+    const x = d3.scaleBand(vals.map(d => d.lab), [m.l, w - m.r]).padding(0.22);
+    const x2 = d3.scaleBand(["a", "b"], [0, x.bandwidth()]).padding(0.08);
+    const y = d3.scaleLinear([0, Math.max(...vals.flatMap(d => [d.a, d.b])) * 1.12], [h - m.b, m.t]);
+    g.append("line").attr("x1", m.l).attr("x2", w - m.r).attr("y1", h - m.b).attr("y2", h - m.b).attr("stroke", "#575d63");
+    const barPath = (x0, bw, v) => { const y0 = h - m.b, y1 = y(v), rr = Math.min(3, y0 - y1, bw / 2); return `M${x0},${y0}V${y1 + rr}Q${x0},${y1} ${x0 + rr},${y1}H${x0 + bw - rr}Q${x0 + bw},${y1} ${x0 + bw},${y1 + rr}V${y0}Z`; };
+    vals.forEach(d => {
+      ["a", "b"].forEach(k => {
+        const x0 = x(d.lab) + x2(k), bw = x2.bandwidth();
+        g.append("path").attr("d", barPath(x0, bw, d[k])).attr("fill", k === "a" ? "var(--bar-fill)" : "var(--cmp-light)");
+        g.append("text").attr("class", "val").attr("text-anchor", "middle").attr("x", x0 + bw / 2).attr("y", y(d[k]) - 3).text(Math.round(d[k] * 100) + "%");
+      });
+      g.append("text").attr("text-anchor", "middle").attr("x", x(d.lab) + x.bandwidth() / 2).attr("y", h - 4).text(d.lab);
+      g.append("rect").attr("fill", "transparent").attr("x", x(d.lab) - 3).attr("width", x.bandwidth() + 6).attr("y", 0).attr("height", h)
+        .on("mousemove", e => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${yA_} (A): ${Math.round(d.na).toLocaleString("en-CA")} cases (${(d.a * 100).toFixed(1)}%)<br>${yB_} (B): ${Math.round(d.nb).toLocaleString("en-CA")} cases (${(d.b * 100).toFixed(1)}%)`, e.clientX, e.clientY))
+        .on("mouseleave", hideTip);
+    });
+  }
+
+  // ======================================================================
+  // Second window while comparing: A vs B summary, like a scorecard
+  // ======================================================================
+  let cmpAll = false;
+  function renderComparison() {
+    const win = $("#panelB"), body = win.querySelector(".panel-body");
+    const a = st.area, cnt = st.measure === "count";
+    const fv = v => cnt ? Math.round(v).toLocaleString("en-CA") : v.toFixed(1);
+    const sv = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + fv(Math.abs(v));
+    const vA = value(a, iA()), vB = value(a, iB()), d = vA - vB;
+    const unit = cnt ? "cases" : "per 1,000 residents";
+    const rows = CODES.map(c => ({ c, d: value(c, iA()) - value(c, iB()) })).sort((p, q) => Math.abs(q.d) - Math.abs(p.d));
+    const shown = cmpAll ? rows : rows.slice(0, 5);
+    const maxAbs = Math.max(...rows.map(r => Math.abs(r.d))) || 1;
+    const bar = r => {
+      const wd = Math.abs(r.d) / maxAbs * 50;
+      return `<span class="dv-bar" style="left:${r.d < 0 ? 50 - wd : 50}%;width:${Math.max(wd, 0.6)}%;background:${r.d < 0 ? DIV[1] : DIV[5]}"></span>`;
+    };
+    body.innerHTML = `<div class="panel cmp-panel">
+      <div class="sec-title">A vs B · comparison</div>
+      <div class="cmp-years">${yA()} <span>vs</span> ${yB()}</div>
+      <div class="cmp-sub">${NAMES[a]} · ${PROG_NAME[st.prog]} · ${cnt ? "total cases" : "cases per 1,000 residents"}</div>
+      <div class="tiles">
+        <div class="tile"><div class="tl">A · ${yA()}</div><div class="tv">${fv(vA)}</div></div>
+        <div class="tile b"><div class="tl">B · ${yB()}</div><div class="tv">${fv(vB)}</div></div>
+      </div>
+      <div class="tile wide"><div class="tl">A − B · ${yA()} minus ${yB()}</div>
+        <div class="tv big ${d > 0 ? "up" : d < 0 ? "down" : ""}">${sv(d)}</div>
+        <div class="tn">${vB ? pctTxt((vA / vB - 1) * 100) + " relative to B" : ""} · ${unit}</div></div>
+      <div class="sec-title" style="margin-top:14px">Largest regional changes</div>
+      <div class="dv-head"><span>Decrease</span><span>Increase</span></div>
+      <div class="dv-list">${shown.map(r => `<div class="dv-row ${r.c === st.area ? "sel" : ""} ${r.c === st.hover ? "hl" : ""}" data-code="${r.c}">
+          <div class="dv-top"><span>${NAMES[r.c]}</span><b>${sv(r.d)}</b></div>
+          <div class="dv-track"><span class="dv-mid"></span>${bar(r)}</div></div>`).join("")}</div>
+      <div class="dv-foot">By absolute change, ${yB()} to ${yA()}. <button class="linkish" id="dvMore">${cmpAll ? "Show top 5" : "Show all 15"}</button></div>
+    </div>`;
+    $("#dvMore").onclick = () => { cmpAll = !cmpAll; renderComparison(); };
+    body.querySelectorAll(".dv-row").forEach(el => {
+      el.onmouseenter = () => setHover(el.dataset.code, "list");
+      el.onmouseleave = () => setHover(null, "list");
+      el.onclick = () => selectArea(el.dataset.code === st.area ? "ON" : el.dataset.code, "list");
+    });
+  }
+
+  function bars(id, cats, a, i, ref, refY) {
+    const el = document.getElementById(id); const w = el.clientWidth, h = 108;
+    const m = { l: 4, r: 4, t: 14, b: 16 };
+    const g = d3.select(el);
+    const total = api.cases(a, i);
+    const vals = cats.map(([lab, f]) => ({ lab, v: api.field(a, f, i), v0: api.field(a, f, ref) / api.cases(a, ref) }));
+    const x = d3.scaleBand(vals.map(d => d.lab), [m.l, w - m.r]).padding(0.28);
+    const y = d3.scaleLinear([0, 1], [h - m.b, m.t]);
+    g.append("line").attr("x1", m.l).attr("x2", w - m.r).attr("y1", h - m.b).attr("y2", h - m.b).attr("stroke", "#575d63");
+    g.selectAll("path.b").data(vals).join("path").attr("class", "b").attr("fill", "var(--bar-fill)")
+      .attr("d", d => {
+        const x0 = x(d.lab), bw = x.bandwidth(), y0 = h - m.b, y1 = y(d.v / total), rr = Math.min(4, y0 - y1);
+        return `M${x0},${y0}V${y1 + rr}Q${x0},${y1} ${x0 + rr},${y1}H${x0 + bw - rr}Q${x0 + bw},${y1} ${x0 + bw},${y1 + rr}V${y0}Z`;
+      });
+    g.selectAll("line.t").data(vals).join("line").attr("class", "t")
+      .attr("x1", d => x(d.lab) - 3).attr("x2", d => x(d.lab) + x.bandwidth() + 3)
+      .attr("y1", d => y(d.v0)).attr("y2", d => y(d.v0)).attr("stroke", "#f2f2f2").attr("stroke-width", 1.5).attr("stroke-dasharray", "3,2");
+    g.selectAll("text.val").data(vals).join("text").attr("class", "val").attr("text-anchor", "middle")
+      .attr("x", d => x(d.lab) + x.bandwidth() / 2).attr("y", d => Math.min(y(d.v / total), y(d.v0)) - 3)
+      .text(d => Math.round(d.v / total * 100) + "%");
+    g.selectAll("text.lab").data(vals).join("text").attr("text-anchor", "middle")
+      .attr("x", d => x(d.lab) + x.bandwidth() / 2).attr("y", h - 4).text(d => d.lab);
+    g.selectAll("rect.hit").data(vals).join("rect").attr("fill", "transparent")
+      .attr("x", d => x(d.lab) - 4).attr("width", x.bandwidth() + 8).attr("y", 0).attr("height", h)
+      .on("mousemove", (e, d) => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${Math.round(d.v).toLocaleString("en-CA")} cases (${(d.v / total * 100).toFixed(1)}%)<br><span class="muted">${refY}: ${(d.v0 * 100).toFixed(1)}% (dashed line)</span>`, e.clientX, e.clientY))
+      .on("mouseleave", hideTip);
+  }
+
+  // ======================================================================
+  // Component G: legend
+  // ======================================================================
+  function renderLegend() {
+    const key = scaleKey(), b = BINS[key].breaks, f = BINS[key].fmt, ramp = changeMode() ? DIV : RAMP;
+    const labels = ramp.map((_, k) => k === 0 ? `< ${f(b[0])}` : k === ramp.length - 1 ? `${f(b[k - 1])} or more` : `${f(b[k - 1])}–${f(b[k])}`);
+    const [, , ye, yl] = span();
+    const title = changeMode()
+      ? `Change in ${st.measure === "count" ? "total cases" : "cases per 1,000"}, ${ye}→${yl}`
+      : st.measure === "count" ? "Total cases" : "Cases per 1,000 residents";
+    const yr = sideBySide() ? `${yA()} and ${yB()}` : st.cmpOn && st.mapShows === "B" ? yB() : (isIntro() ? null : yA());
+    const n = ramp.length, w = 36;   // 34px swatch + 2px gap
+    const tf = v => key === "count" ? (v >= 1000 ? v / 1000 + "k" : String(v)) : f(v);
+    $("#legend").innerHTML = `<h4>${title}${yr && !changeMode() && !sideBySide() ? " · " + yr : ""}</h4>
+      <div class="bar">${ramp.map(c => `<span style="background:${c}"></span>`).join("")}</div>
+      <div class="ticks-l" style="width:${n * w}px">${b.map((v, k) => `<span style="left:${(k + 1) * w - 1}px">${tf(v)}</span>`).join("")}</div>
+      <div class="extra"><span><i style="background:${GREY}"></i>Rest of Ontario</span><span><i style="background:${ACCENT}"></i>Highlighted</span></div>`;
+    $("#legend").title = `${PROG_NAME[st.prog]} · ${st.view === "3d" ? "prism height and colour" : "colour"}${sideBySide() ? " · same scale on both maps" : ""}`;
+  }
+
+  // ======================================================================
+  // Component D: year slider + comparison year slider
+  // ======================================================================
+  const INTRO_W = 6;                            // % of the track used by the grey intro zone
+  const posPct = t => t === 0 ? INTRO_W / 2 : INTRO_W + (t - 0.5) / NY * (100 - INTRO_W);
+  const edgePct = t => INTRO_W + (t - 1) / NY * (100 - INTRO_W);
+  function tFromX(track, clientX, allowIntro) {
+    const r = track.getBoundingClientRect();
+    const pc = (clientX - r.left) / r.width * 100;
+    if (pc < INTRO_W) return allowIntro ? 0 : 1;
+    return Math.max(1, Math.min(NY, Math.floor((pc - INTRO_W) / (100 - INTRO_W) * NY) + 1));
+  }
+  function drawEvents(track) {
+    const ev = track.querySelector(".events");
+    ev.style.cssText = "position:absolute;inset:0;z-index:4;pointer-events:none";
+    S.EVENTS.forEach(e => {
+      const a = YEARS.indexOf(e.start) + 1, b = YEARS.indexOf(e.end) + 1;
+      const z = document.createElement("div");
+      z.className = "event-zone"; z.title = `${e.label} (${e.start}–${e.end})`;
+      z.style.left = edgePct(a) + "%"; z.style.width = (edgePct(b + 1) - edgePct(a)) + "%";
+      ev.appendChild(z);
+    });
+  }
+  function bindSlider(hit, track, onT, allowIntro) {
+    let dragging = false;
+    hit.addEventListener("pointerdown", e => { dragging = true; hit.setPointerCapture(e.pointerId); onT(tFromX(track, e.clientX, allowIntro)); });
+    hit.addEventListener("pointermove", e => { if (dragging) onT(tFromX(track, e.clientX, allowIntro)); });
+    hit.addEventListener("pointerup", () => { dragging = false; });
+  }
+  function initTimeline() {
+    const track = $("#track"), trackB = $("#trackB");
+    const iz = $("#introZone"), izB = $("#introZoneB");
+    izB.style.width = INTRO_W + "%"; izB.innerHTML = "<span>Intro</span>";
+    iz.style.width = INTRO_W + "%"; iz.innerHTML = "<span>Intro</span>";
+    drawEvents(track); drawEvents(trackB);
+    const ticks = $("#ticks");
+    YEARS.forEach((y, k) => { if (y % 2 === 1) ticks.insertAdjacentHTML("beforeend", `<span style="left:${posPct(k + 1)}%">${y}</span>`); });
+    YEARS.forEach((y, k) => { if (y % 2 === 1) $("#ticksB").insertAdjacentHTML("beforeend", `<span style="left:${posPct(k + 1)}%">${y}</span>`); });
+    S.EVENTS.forEach(e => {
+      const a = YEARS.indexOf(e.start) + 1, b = YEARS.indexOf(e.end) + 1;
+      ticks.insertAdjacentHTML("beforeend", `<span class="ev" data-t="${a}" title="Jump to ${e.start}" style="left:${(edgePct(a) + edgePct(b + 1)) / 2}%">${e.label}</span>`);
+    });
+    ticks.querySelectorAll(".ev").forEach(el => el.onclick = () => setT(+el.dataset.t));
+    bindSlider($("#slider"), track, t => { if (t !== st.t) setT(t); }, true);
+    bindSlider($("#sliderB"), trackB, t => { if (t !== st.cmpT) setCmpT(t); }, true);
+    $("#play").onclick = togglePlay;
+    $("#cmpToggle").onclick = () => setCompare(!st.cmpOn);
+    $("#swapYears").onclick = () => { const a = st.t; st.t = st.cmpT; st.cmpT = a; refreshAll(); };
+    document.addEventListener("keydown", e => {
+      if (st.view === "about" || e.target.tagName === "SELECT") return;
+      const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (!k) return;
+      e.preventDefault();
+      if (e.target.id === "sliderB") setCmpT(Math.max(0, Math.min(NY, st.cmpT + k)));
+      else setT(Math.max(0, Math.min(NY, st.t + k)));
+    });
+  }
+  function renderTimeline() {
+    const s = $("#slider");
+    s.setAttribute("aria-valuenow", st.t);
+    s.setAttribute("aria-valuetext", isIntro() ? "Introduction" : String(yA()));
+    $("#badge").style.left = posPct(st.t) + "%";
+    $("#badge").textContent = "";
+    $("#badge").classList.toggle("intro", isIntro());
+    $("#labA").innerHTML = st.cmpOn ? `<b>A</b> · ${yA()}` : "<b>A</b> · Intro";
+    $("#labB").innerHTML = st.cmpOn ? `<b>B</b> · ${yB()}` : "<b>B</b> · Intro";
+    $("#badgeB").classList.toggle("intro", !st.cmpOn);
+    $("#swapYears").hidden = !st.cmpOn;
+    const sb = $("#sliderB");
+    sb.setAttribute("aria-valuenow", yB()); sb.setAttribute("aria-valuetext", String(yB()));
+    $("#badgeB").style.left = posPct(st.cmpT) + "%";
+    $("#badgeB").textContent = "";
+    $("#cmpToggle").setAttribute("aria-pressed", st.cmpOn);
+  }
+  function togglePlay() {
+    if (st.playing) { clearInterval(st.playing); st.playing = null; $("#play").innerHTML = "&#9654; Play"; return; }
+    if (st.t >= NY) setT(1);
+    $("#play").innerHTML = "&#10074;&#10074; Pause";
+    st.playing = setInterval(() => { if (st.t >= NY) togglePlay(); else setT(st.t + 1); }, 900);
+  }
+  function renderMapShows() {
+    const box = $("#mapShows");
+    box.hidden = !st.cmpOn;
+    if (!st.cmpOn) return;
+    const [, , ye, yl] = span();
+    const opts = [["side", "Side by side", "s"], ["A", `${yA()} only`, "a"], ["B", `${yB()} only`, "b"], ["change", yA() === yB() ? "Change" : `Change ${ye}→${yl}`, "c"]];
+    box.innerHTML = `<label for="mapShowsSel">Maps</label><select id="mapShowsSel">${opts.map(([k, l]) => `<option value="${k}"${st.mapShows === k ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    $("#mapShowsSel").onchange = e => { st.mapShows = e.target.value; refreshAll(); };
+  }
+
+  // ======================================================================
+  // Global setters
+  // ======================================================================
+  // Side-by-side mode: two maps between the windows, each with a year header
+  let lastSide = null;
+  function applyLayout() {
+    const side = sideBySide();
+    document.body.classList.toggle("side", side);
+    $("#map3dB").hidden = !(side && st.view === "3d");
+    $("#mapflatB").toggleAttribute("hidden", !(side && st.view === "flat"));
+    $("#sideHeads").hidden = !side || st.view === "about";
+    if (side) {
+      $("#headA").innerHTML = `<span class="chip">Window A · <b>${yA()}</b></span>`;
+      $("#headB").innerHTML = `<span class="chip">Window B · <b>${yB()}</b></span>`;
+    }
+    if (side !== lastSide) {
+      const was = lastSide;
+      lastSide = side;
+      if (!side && decks.B) { decks.B.finalize(); delete decks.B; }
+      if (was !== null) set3dView({ ...viewState3d, zoom: viewState3d.zoom + (side ? -0.75 : 0.75) });
+      if (flats.A) requestAnimationFrame(initFlat);
+    }
+  }
+  function refreshAll() {
+    applyLayout();
+    set3dView(viewState3d);
+    renderTitle(); renderTimeline(); renderMapShows(); renderLegend(); render3d(); renderFlat(); renderPanels();
+  }
+  // Both sliders are always there. At the start both sit on the intro and one
+  // map shows; moving either slider onto a year opens the two-year comparison,
+  // and moving one back onto the intro returns to it.
+  function setT(t) {
+    if (t === 0) { st.t = 0; st.cmpT = 0; if (st.cmpOn) return setCompare(false); return refreshAll(); }
+    st.t = t;
+    if (!st.cmpOn) return setCompare(true);
+    refreshAll();
+  }
+  function setCmpT(t) {
+    if (t === 0) return setT(0);
+    st.cmpT = t;
+    if (!st.cmpOn) return setCompare(true);
+    refreshAll();
+  }
+  function setCompare(on) {
+    st.cmpOn = on;
+    document.body.classList.toggle("comparing", on);
+    if (on && isIntro()) st.t = st.cmpT === NY ? NY - 7 : NY;
+    if (on && (st.cmpT === 0 || st.cmpT === st.t)) st.cmpT = st.t > 7 ? st.t - 7 : NY;
+    if (!on) { st.t = 0; st.cmpT = 0; }
+    st.mapShows = on ? "side" : "A";
+    if (st.view === "flat") initFlat();   // the map area changed size
+    refreshAll();
+  }
+  function setProg(p) {
+    st.prog = p;
+    $("#progSwitch").setAttribute("aria-checked", p === "ODSP");
+    document.querySelectorAll("[data-prog]").forEach(b => b.classList.toggle("on", b.dataset.prog === p));
+    if (isIntro()) st.t = NY;                     // choosing a map starts exploring
+    refreshAll();
+  }
+  function setMeasure(m) {
+    st.measure = m;
+    $("#measureSwitch").setAttribute("aria-checked", m === "rate");
+    document.querySelectorAll("[data-measure]").forEach(b => b.classList.toggle("on", b.dataset.measure === m));
+    refreshAll();
+  }
+  function renderTitle() {
+    // The title names both programs and marks the one on the map
+    const on = p => isIntro() || st.prog === p ? "on" : "off";
+    $("#title").innerHTML = `Reliefscape: <span class="tp ${on("OW")}">OW</span> &amp; <span class="tp ${on("ODSP")}">ODSP</span> Caseloads`;
+    document.title = `Reliefscape: ${isIntro() ? "OW & ODSP" : PROG_NAME[st.prog]} Caseloads`;
+  }
+  function setView(v) {
+    st.view = v;
+    document.querySelectorAll(".view-btn").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
+    $("#about").hidden = v !== "about";
+    $("#map3d").hidden = v !== "3d";
+    $("#mapflat").toggleAttribute("hidden", v !== "flat");
+    applyLayout();
+    if (v === "flat") initFlat();
+    hideTip(); renderLegend();
+    if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
+  }
+
+  // ======================================================================
+  // Boot
+  // ======================================================================
+  function boot() {
+    document.querySelectorAll(".view-btn").forEach(b => b.onclick = () => setView(b.dataset.view));
+    $("#progSwitch").onclick = () => setProg(st.prog === "OW" ? "ODSP" : "OW");
+    document.querySelectorAll("[data-prog]").forEach(b => b.onclick = () => setProg(b.dataset.prog));
+    $("#measureSwitch").onclick = () => setMeasure(st.measure === "count" ? "rate" : "count");
+    document.querySelectorAll("[data-measure]").forEach(b => b.onclick = () => setMeasure(b.dataset.measure));
+    document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => st.view === "3d" ? fly3d(b.dataset.zoom) : zoomFlat(b.dataset.zoom));
+
+    if (PLACEHOLDER || APPROX_POP) {
+      const parts = [];
+      if (PLACEHOLDER) parts.push("CMAs are drawn as circles sized by land area, not their real boundaries");
+      if (APPROX_POP) parts.push("rates use approximate populations");
+      const msg = `<b>Preview data:</b> caseloads and CMA boundaries are real, but ${parts.join(" and ")}. Run <code>tools/build_data.py --map-dir</code> with the outputs of 02_build_map_data.Rmd to use the Statistics Canada population estimates.`;
+      const shortMsg = `<b>Preview data:</b> ${PLACEHOLDER ? "CMA shapes and " : ""}populations for the rate view are approximate. <u>Details</u>`;
+      $("#dataNoteText").innerHTML = shortMsg; $("#dataNote").hidden = false;
+      $("#dataNoteText").onclick = () => { $("#dataNoteText").innerHTML = msg; };
+      $("#dataNoteClose").onclick = e => { e.stopPropagation(); $("#dataNote").hidden = true; };
+      $("#aboutDataStatus").innerHTML = msg; $("#aboutDataStatus").hidden = false;
+    }
+
+    document.querySelectorAll("[data-prog]").forEach(b => b.classList.toggle("on", b.dataset.prog === st.prog));
+    document.querySelectorAll("[data-measure]").forEach(b => b.classList.toggle("on", b.dataset.measure === st.measure));
+    initTimeline();
+    init3d();
+    const v = (location.hash || "").slice(1);
+    setView(["3d", "flat", "about"].includes(v) ? v : "3d");
+    setT(0);
+    addEventListener("resize", () => { if (flats.A) initFlat(); set3dView(viewState3d); });
+  }
+  boot();
+})();

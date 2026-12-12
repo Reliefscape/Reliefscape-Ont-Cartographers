@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reliefscape: OW &amp; ODSP Caseloads</title>
+<meta name="claude:search" content="An interactive map of Ontario Works and ODSP social assistance caseloads for Ontario's 15 census metropolitan areas, 2003 to 2026. Switch between a 3D prism map and a flat choropleth, scrub a yearly time slider with a second comparison-year slider and side-by-side maps of the two years, toggle count versus rate per 1,000 residents, and read linked charts and a data story panel. A dark-header data dashboard in the style of a population explorer.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1 id="title" class="title-box">Reliefscape: OW &amp; ODSP Caseloads</h1>
+  <nav class="views" aria-label="Pages">
+    <!-- Component A -->
+    <button class="view-btn" data-view="3d" aria-pressed="true">3D Map</button>
+    <button class="view-btn" data-view="flat" aria-pressed="false">Flat Map</button>
+    <button class="view-btn" data-view="about" aria-pressed="false">About</button>
+  </nav>
+  <!-- Toolbar above the map: E (program, centre), F (measure, right), compare view (left) -->
+  <div id="toolbar">
+    <div class="tb-left">
+    </div>
+    <div class="tb-centre">
+  <!-- Component E: OW vs ODSP -->
+  <div id="progToggle" class="switch-wrap switch-primary" role="group" aria-label="Program">
+    <button class="sw-label" data-prog="OW">Ontario Works</button>
+    <button id="progSwitch" class="switch" role="switch" aria-checked="false" aria-label="Switch between Ontario Works and ODSP"><span class="knob"></span></button>
+    <button class="sw-label" data-prog="ODSP">ODSP</button>
+  </div>
+    </div>
+    <div class="tb-right">
+  <!-- Component F: count vs rate -->
+  <div id="measureToggle" class="switch-wrap switch-secondary" role="group" aria-label="Measure">
+    <button class="sw-label" data-measure="count">Total cases</button>
+    <button id="measureSwitch" class="switch" role="switch" aria-checked="false" aria-label="Switch between total cases and cases per 1,000 residents"><span class="knob"></span></button>
+    <button class="sw-label" data-measure="rate">Rate per 1,000 residents</button>
+  </div>
+    </div>
+  </div>
+
+</header>
+
+<main id="stage">
+  <!-- Component B: story windows, docked on the left -->
+  <aside id="dock">
+  <section id="panelA" class="panel-win" aria-live="polite">
+    <div class="panel-body"></div>
+    <div class="pager">
+      <button class="pg-prev" aria-label="Previous page">&#8249;</button>
+      <span class="pg-label">1 of 2</span>
+      <button class="pg-next" aria-label="Next page">&#8250;</button>
+    </div>
+  </section>
+  <section id="panelB" class="panel-win compare-win" aria-live="polite" hidden>
+    <div class="panel-body"></div>
+  </section>
+  </aside>
+  <!-- Component C: the maps -->
+  <div id="map3d" class="map" aria-label="3D prism map of caseloads"></div>
+  <svg id="mapflat" class="map" hidden aria-label="Flat choropleth map of caseloads"></svg>
+  <div id="map3dB" class="map map-b" hidden aria-label="3D map, comparison year"></div>
+  <svg id="mapflatB" class="map map-b" hidden aria-label="Flat map, comparison year"></svg>
+  <div id="sideHeads" hidden><div id="headA" class="side-head"></div><div id="headB" class="side-head side-head-b"></div></div>
+
+
+
+  <!-- Component G: legend -->
+  <aside id="legend" aria-label="Legend"></aside>
+
+
+
+  <div id="zoomCtl" class="zoom-ctl" role="group" aria-label="Map view">
+    <button data-zoom="south">Southern Ontario</button>
+    <button data-zoom="ghz">Golden Horseshoe</button>
+    <button data-zoom="all">All Ontario</button>
+  </div>
+
+  <div id="dataNote" class="data-note" hidden><span id="dataNoteText"></span><button id="dataNoteClose" aria-label="Hide note">×</button></div>
+
+  <!-- Component D: year slider, with the comparison year slider below it -->
+  <div id="timeline">
+    <div class="tl-bar">
+      <button id="play" class="tl-btn" aria-label="Play through the years">&#9654; Play</button>
+      <button id="cmpToggle" class="tl-btn cmp-toggle" aria-pressed="false" hidden>Compare years</button>
+      <button id="swapYears" class="tl-btn" hidden>Swap years</button>
+      <div id="mapShows" role="group" aria-label="Map shows" hidden></div>
+      <span class="tl-info">Yearly averages · 2003–2026 · red zones mark major events</span>
+    </div>
+    <div class="tl-row">
+      <span id="labA" class="tl-lab">Year</span>
+      <div class="track-wrap">
+        <div id="track" class="track">
+          <div id="introZone" class="intro-zone"></div>
+          <div class="events"></div>
+          <div id="slider" class="slider-hit" role="slider" tabindex="0" aria-label="Year A" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0"></div>
+          <div id="badge" class="badge"></div>
+        </div>
+        <div id="ticks" class="ticks"></div>
+      </div>
+    </div>
+    <div id="rowB" class="tl-row tl-compare">
+      <span id="labB" class="tl-lab tl-lab-b">B</span>
+      <div class="track-wrap">
+        <div id="trackB" class="track track-b">
+          <div id="introZoneB" class="intro-zone"></div>
+          <div class="events"></div>
+          <div id="sliderB" class="slider-hit" role="slider" tabindex="0" aria-label="Year B" aria-valuemin="2003" aria-valuemax="2026"></div>
+          <div id="badgeB" class="badge badge-b"></div>
+        </div>
+        <div id="ticksB" class="ticks ticks-b"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <!-- About page -->
+  <article id="about" class="about" hidden>
+    <div class="about-inner">
+      <h2>About the project</h2>
+      <p>Our project explores how Ontario's social assistance caseloads have changed geographically and over time, and whether those changes have been experienced equally across Ontario. Through this visualization we aim to highlight regional disparities, identify persistent and emerging patterns, and show how caseloads moved around major socioeconomic events, such as the 2008&ndash;09 recession and the COVID-19 pandemic.</p>
+      <p>The map is built to answer three questions: <strong>where</strong> in Ontario caseloads are concentrated, <strong>how</strong> each region changed from 2003 to 2026, and <strong>who</strong> makes up those caseloads.</p>
+
+      <h3>Target audience</h3>
+      <p>Our primary audience is policy analysts and social service administrators, with social workers and nonprofit organizations as secondary audiences. By identifying regions with significant changes in caseloads, the map can support resource allocation, policy evaluation, and further investigation into regional social assistance needs.</p>
+
+      <h3>Visualization design</h3>
+      <p>We chose an interactive map because conventional graphs and tables don't show geographic and temporal patterns at the same time. The <strong>3D map</strong> emphasizes the size of regional differences through height and colour. The <strong>flat map</strong> gives a clearer top-down geography without perspective distortion, and writes each area's name and caseload directly on the map. The time slider, the charts and the &ldquo;What this data reveals&rdquo; window add numerical, demographic and historical context.</p>
+      <p><strong>Count vs rate.</strong> Raw counts make big cities look like the places of greatest need simply because more people live there. The rate view divides cases by population (cases per 1,000 residents), which shows how heavily each area relies on assistance relative to its size. Counts answer &ldquo;where is the workload?&rdquo;; rates answer &ldquo;where is the need highest relative to size?&rdquo;</p>
+
+      <h3>Data sources</h3>
+      <ul>
+        <li><strong>Caseloads:</strong> Government of Ontario, Social Assistance Caseload data (data.ontario.ca): quarterly Ontario Works and ODSP cases for Ontario's 15 census metropolitan areas (CMAs) and for Ontario as a whole, March 2003 to March 2026, with breakdowns by family type, family size, age, sex and months on assistance.</li>
+        <li><strong>Boundaries:</strong> Statistics Canada 2021 Census Metropolitan Area cartographic boundary file (lcma000b21a), simplified for the web. Regions follow CMA boundaries, <em>not</em> Ontario's 444 municipalities. Ottawa&ndash;Gatineau shows the Ontario part only.</li>
+        <li><strong>Years:</strong> the map steps by year, 2003 to 2026. Each year's value is the average of its four quarterly counts (March, June, September and December), because caseloads are a count of open cases at a point in time. 2026 has only the March quarter so far. Hover an area to see each quarter's count.</li>
+        <li><strong>Population:</strong> Statistics Canada table 17-10-0148-01, July 1 estimates by CMA (2021 boundaries).</li>
+        <li><strong>Base map:</strong> Natural Earth (public domain).</li>
+      </ul>
+      <div id="aboutDataStatus" class="callout" hidden></div>
+
+      <h3>Limitations</h3>
+      <ul>
+        <li><strong>Caseloads, not individuals.</strong> Each case may be one person or a family unit, so the data doesn't count how many people receive assistance.</li>
+        <li><strong>Active cases, not applicants.</strong> The data counts existing cases, not applications or refusals, so it may understate the full need.</li>
+        <li><strong>Geographic coverage.</strong> Data is reported for 15 CMAs rather than the 47 OW and ODSP service areas, which aren't publicly available. Everything outside the CMAs is shown as one grey &ldquo;Rest of Ontario&rdquo; area, calculated as the Ontario total minus the 15 CMAs.</li>
+        <li><strong>No data before 2003 by city.</strong> The only older series is a single province-wide monthly total back to 1969 that combines both programs, so the map starts in March 2003.</li>
+        <li><strong>Children.</strong> The data has no direct count of children, so the charts use family type (sole-support parents) and family size as the closest measures.</li>
+        <li><strong>Ontario-wide totals</strong> contain small fractional values (they appear to be weighted estimates) and are rounded for display.</li>
+      </ul>
+
+      <h3>About us</h3>
+      <p>This visualization was developed as part of STA313: Data Visualization at the University of Toronto. Our goal is to make publicly available social assistance data more accessible, understandable and useful through interactive visual storytelling.</p>
+      <p class="muted">Interaction design inspired by map-plus-linked-panel explorers such as the Manhattan Population Explorer; all design and code here are our own.</p>
+    </div>
+  </article>
+</main>
+
+<script src="lib/d3.min.js"></script>
+<script src="lib/deck.gl.min.js"></script>
+<script src="data/app_data.js"></script>
+<script src="story.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
