@@ -624,3 +624,29 @@ body.comparing #panelA .date-chip:not(.b) { border-color: var(--bar-fill); color
 #sideHeads #headA .chip { border: 1.5px solid #519ced; color: #9dc8f7; }
 #sideHeads #headB .chip { border: 1.5px solid #a898f2; color: #a898f2; }
 #sideHeads .chip b { color: inherit; }
+
+/* Comparison map toggle: side by side vs net change */
+#timeline #mapShows { margin-left: 6px; gap: 8px; }
+#mapShows .ms-lab { font-size: 12px; color: #b9c0c7; }
+.ms-seg { display: inline-flex; border: 1px solid rgba(255,255,255,.22); border-radius: 8px; overflow: hidden; }
+.ms-seg button { height: 26px; padding: 0 12px; border: 0; background: rgba(255,255,255,.06); color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ms-seg button + button { border-left: 1px solid rgba(255,255,255,.22); }
+.ms-seg button[aria-pressed="true"] { background: var(--cmp); color: #fff; font-weight: 600; }
+.ms-seg button:disabled { opacity: .45; cursor: not-allowed; }
+.tooltip .net-up, #tooltip .net-up { color: #f7a99b; }
+.tooltip .net-down, #tooltip .net-down { color: #9dc8f7; }
+#legend .net-key { margin-top: 2px; }
+/* Net-change legend: 10 narrower swatches with a gap at zero */
+#legend .bar.net span { width: 30px; }
+#legend .bar.net span:nth-child(5) { margin-right: 0; border-radius: 0 3px 3px 0; }
+#legend .bar.net span:nth-child(6) { border-radius: 3px 0 0 3px; }
+#legend .partial { margin-top: 4px; font-size: 11px; color: #ffd27a; max-width: 330px; line-height: 1.3; }
+
+/* Tilt globe drawing (orthographic globe that follows the tilt and turn) */
+.globe .g-grat { fill: none; stroke: rgba(255,255,255,.28); stroke-width: .7; }
+.globe .g-ground { fill: none; stroke: #ffd27a; stroke-width: 1.3; }
+.globe .g-north { fill: #e8685b; stroke: #fff; stroke-width: .7; }
+.globe .g-n { font-size: 4.8px; font-weight: 700; fill: #fff; pointer-events: none; }
+/* Net change: increase green, decrease red */
+.tooltip .net-up, #tooltip .net-up { color: #8fe3a6; }
+.tooltip .net-down, #tooltip .net-down { color: #f7a99b; }

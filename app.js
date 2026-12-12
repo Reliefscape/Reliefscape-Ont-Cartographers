@@ -29,11 +29,19 @@
 
   // ---------- colour scales (component G) ----------
   const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];   // one-hue sequential
-  const DIV = ["#1757ac", "#519ced", "#b6d5f8", "#e4e4e4", "#f7b9ad", "#e8685b", "#b1271f"];    // decrease <-> increase
+  // Net change: two ramps and no neutral. Increases run light -> dark green,
+  // decreases light -> dark red. Darker = bigger change.
+  const NET_UP = ["#c7f0cf", "#7fd98f", "#34b35a", "#167a3a", "#06381a"];
+  const NET_DOWN = ["#fbd0c9", "#f2897a", "#d93a2b", "#9a1218", "#45060a"];
+  const DIV = [...NET_DOWN].reverse().concat(NET_UP);   // legend order: big decrease ... big increase
+  const signed = (v, f) => (v > 0 ? "+" : v < 0 ? "−" : "") + f(Math.abs(v));
   const BINS = {
     count: { breaks: [2500, 5000, 10000, 15000, 25000, 50000], fmt: v => v.toLocaleString("en-CA") },
     rate: { breaks: [10, 15, 20, 25, 30, 35], fmt: v => String(v) },
-    change: { breaks: [-30, -15, -5, 5, 15, 30], fmt: v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%" }
+    // net change between the two compared years (later minus earlier). Breaks are the size
+    // of the change, roughly logarithmic so small changes still get their own shade.
+    changeCount: { breaks: [100, 500, 2000, 10000], fmt: v => signed(v, a => a.toLocaleString("en-CA")) },
+    changeRate: { breaks: [0.25, 1, 3, 8], fmt: v => signed(v, String) }
   };
   const GREY = "#8e9399";
   const ACCENT = "#f47230";
@@ -45,7 +53,8 @@
     view: "3d", prog: "OW", measure: "count",
     t: 0,                 // main year slider: 0 = intro, 1..24 = 2003..2026
     cmpOn: false, cmpT: 0,   // year B slider; both sliders start at the intro
-    mapShows: "A",        // while comparing: "A" (main year), "B" (comparison year) or "change"
+    mapShows: "A",        // while comparing: "side" (two maps) or "change" (one net-change map)
+    cmpView: "side",      // the comparison view chosen with the Net change button, kept between comparisons
     area: "ON", hover: null, page: { A: 1, B: 1 }, playing: null
   };
   const isIntro = () => st.t === 0;
@@ -71,12 +80,17 @@
   const span = () => yA() <= yB() ? [iA(), iB(), yA(), yB()] : [iB(), iA(), yB(), yA()];   // earlier -> later
   const mapI = () => st.cmpOn && st.mapShows === "B" ? iB() : iA();
   function mapVal(c) {
-    if (changeMode()) { const [e, l] = span(); return (value(c, l) / value(c, e) - 1) * 100; }
+    if (changeMode()) { const [e, l] = span(); return value(c, l) - value(c, e); }   // net change, later − earlier
     return value(c, mapI());
   }
-  const scaleKey = () => changeMode() ? "change" : st.measure;
-  const colorOf = (v) => v == null ? GREY : (changeMode() ? DIV : RAMP)[binOf(v, scaleKey())];
-  const fmtMap = v => changeMode() ? pctTxt(v) : fmtVal(v);
+  const scaleKey = () => changeMode() ? (st.measure === "count" ? "changeCount" : "changeRate") : st.measure;
+  const netBin = v => binOf(Math.abs(v), scaleKey());              // 0 (smallest) .. 4 (largest)
+  const netColor = v => (v >= 0 ? NET_UP : NET_DOWN)[netBin(v)];     // exactly 0 shows as the lightest green
+  const colorOf = (v) => v == null ? GREY : changeMode() ? netColor(v) : RAMP[binOf(v, scaleKey())];
+  // Red and green are taken by the net-change ramps, so the highlight turns yellow there
+  const HL = () => changeMode() ? "#ffd84d" : ACCENT;
+  const fmtNet = v => v === 0 ? "±0" : signed(v, a => fmtVal(a));
+  const fmtMap = v => changeMode() ? fmtNet(v) : fmtVal(v);
 
   // ---------- DOM ----------
   const $ = s => document.querySelector(s);
@@ -96,7 +110,9 @@
     let h = `<b>${NAMES[c]}</b> · ${PROG_NAME[st.prog]}<br>${line(yA(), iA())}${isIntro() ? "" : qline(yA())}`;
     if (st.cmpOn) {
       const [e, l, ye, yl] = span();
-      h += `${line(yB(), iB())}${qline(yB())}Change ${ye}→${yl}: ${pctTxt((value(c, l) / value(c, e) - 1) * 100)} (${st.measure})`;
+      const net = value(c, l) - value(c, e), pc = (value(c, l) / value(c, e) - 1) * 100;
+      const unit = st.measure === "count" ? "cases" : "per 1,000";
+      h += `${line(yB(), iB())}${qline(yB())}<b class="${net > 0 ? "net-up" : net < 0 ? "net-down" : ""}">Net ${net > 0 ? "increase" : net < 0 ? "decrease" : "change"} ${ye}→${yl}: ${fmtNet(net)} ${unit}</b> <span class="muted">(${pctTxt(pc)})</span>`;
     }
     if (c === "ROO") h += `<div class="muted">Everything outside the 15 CMAs (Ontario total minus the CMAs). Shown grey, without a prism.</div>`;
     return h;
@@ -124,38 +140,74 @@
     all: { longitude: -83.5, latitude: 44.2, zoom: 4.6, pitch: 45, bearing: -8 }
   };
   const decks = {};                             // { A: Deck, B: Deck }
-  let viewState3d = { ...VIEWS3D.south };
-  const elevScale = () => changeMode() ? 190000 / 90 : st.measure === "count" ? 190000 / 130000 : 190000 / 45;
+  const MAXPITCH = 85;                          // the net-change map tilts low to show sunken prisms
+  let viewState3d = { ...VIEWS3D.south, maxPitch: MAXPITCH };
+  let lastChg = false, pitchBeforeChg = null;
+  let globeUsed = false;                        // once the tilt globe is used, net change stops auto-tilting
+  const elevScale = () => changeMode() ? (st.measure === "count" ? 190000 / 25000 : 190000 / 12)
+    : st.measure === "count" ? 190000 / 130000 : 190000 / 45;
+  // In net-change mode increases rise above the ground and decreases sink below it.
+  // The ground layers then stop writing depth, so the sunken prisms stay visible through them.
+  const groundParams = () => changeMode() ? { depthWriteEnabled: false } : {};
+  const groundA = () => changeMode() ? 150 : 255;   // see-through ground, so sunken prisms show beneath it
+  // Sunken prisms are built as closed solids: the outline is lowered to the bottom
+  // (z = depth) and extruded back up to the ground, so they have a floor, walls and a lid.
+  const sinkCache = {};
+  function sunk(f, z) {
+    const k = f.properties.code + ":" + Math.round(z);
+    if (sinkCache[k]) return sinkCache[k];
+    const low = r => r.map(([x, y]) => [x, y, z]);
+    const g = f.geometry;
+    const coords = g.type === "Polygon" ? g.coordinates.map(low) : g.coordinates.map(p => p.map(low));
+    return (sinkCache[k] = { type: "Feature", properties: { ...f.properties, depth: -z }, geometry: { type: g.type, coordinates: coords } });
+  }
 
   function layers3d(side) {
     const hov = st.hover, sel = st.area, key = [side, st.prog, st.measure, st.t, st.cmpOn, st.cmpT, st.mapShows];
+    const chg = side === "A" && changeMode(), gp = groundParams();
     const rooHi = hov === "ROO" || sel === "ROO";
     const val = c => sideVal(c, side);
+    const fill = c => (c === hov || c === sel) ? [...hexRgb(HL()), 245] : [...hexRgb(colorOf(val(c))), 235];
+    const sunkData = chg ? SHAPES.features.filter(f => val(f.properties.code) < 0).map(f => sunk(f, val(f.properties.code) * elevScale())) : [];
     return [
       new deck.GeoJsonLayer({
-        id: "neighbours", data: BASE.neighbours, stroked: true, filled: true,
-        getFillColor: [78, 82, 87], getLineColor: [112, 117, 123], lineWidthMinPixels: 0.6
+        id: "cmas-sunk", data: sunkData, visible: chg, pickable: true, extruded: true, wireframe: true, stroked: true,
+        opacity: 0.7, parameters: { depthMask: false },
+        getElevation: f => f.properties.depth,
+        getFillColor: f => fill(f.properties.code),
+        getLineColor: [125, 151, 179, 200],
+        material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [60, 64, 70] },
+        updateTriggers: { getFillColor: [...key, hov, sel] }
       }),
-      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [52, 66, 82] }),
+      new deck.GeoJsonLayer({
+        id: "neighbours", data: BASE.neighbours, stroked: true, filled: true,
+        getFillColor: [78, 82, 87, groundA()], getLineColor: [112, 117, 123], lineWidthMinPixels: 0.6, parameters: gp,
+        updateTriggers: { getFillColor: key }
+      }),
+      new deck.GeoJsonLayer({ id: "lakes", data: BASE.lakes, filled: true, stroked: false, getFillColor: [52, 66, 82, groundA()], parameters: gp, updateTriggers: { getFillColor: key } }),
       new deck.GeoJsonLayer({
         id: "roo", data: BASE.ontario, stroked: true, filled: true, pickable: true,
-        getFillColor: rooHi ? hexRgb("#b6babf") : hexRgb(GREY),
+        getFillColor: [...hexRgb(rooHi ? "#b6babf" : GREY), groundA()],
         getLineColor: rooHi ? hexRgb(ACCENT) : [45, 48, 52],
-        lineWidthMinPixels: rooHi ? 2.5 : 1,
-        updateTriggers: { getFillColor: [hov, sel], getLineColor: [hov, sel] }
+        lineWidthMinPixels: rooHi ? 2.5 : 1, parameters: gp,
+        updateTriggers: { getFillColor: [hov, sel, ...key], getLineColor: [hov, sel] }
       }),
       new deck.GeoJsonLayer({
         id: "cmas", data: SHAPES, pickable: true, extruded: true, opacity: 0.7, parameters: { depthMask: false }, wireframe: true, stroked: true,
-        getElevation: f => Math.abs(val(f.properties.code)) * elevScale(),
+        getElevation: f => (chg ? Math.max(0, val(f.properties.code)) : Math.abs(val(f.properties.code))) * elevScale(),
         getFillColor: f => {
           const c = f.properties.code;
-          if (c === hov || c === sel) return [...hexRgb(ACCENT), 245];
+          if (c === hov || c === sel) return [...hexRgb(HL()), 245];
           return [...hexRgb(colorOf(val(c))), 230];
         },
         getLineColor: [125, 151, 179, 200],
         material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [60, 64, 70] },
         transitions: { getElevation: { duration: 450 } },
         updateTriggers: { getElevation: key, getFillColor: [...key, hov, sel] }
+      }),
+      new deck.GeoJsonLayer({
+        id: "ground-outline", data: SHAPES, visible: chg, filled: false, stroked: true,
+        getLineColor: [235, 238, 241, 200], lineWidthMinPixels: 1.2
       })
     ];
   }
@@ -191,51 +243,61 @@
   }
   function set3dView(vs) {                      // one view state shared by both 3D maps
     const { padding, ...rest } = vs;
-    viewState3d = rest;
+    viewState3d = { ...rest, maxPitch: MAXPITCH };
     Object.entries(decks).forEach(([k, d]) => d.setProps({ viewState: { ...rest, padding: overlayPad(k) } }));
     drawGlobe();
   }
 
-  // Tilt globe for the 3D map: drag it to tilt (up/down) and turn (left/right)
-  // the view, double-click to reset. Both linked maps follow it.
-  const MAX_PITCH = 60;
-  function drawGlobe() {
-    const g = $("#globe"); if (!g) return;
-    const { pitch = 0, bearing = 0 } = viewState3d;
-    const ry = 26 * Math.cos(pitch * Math.PI / 180);
-    g.querySelector(".gl-rot").setAttribute("transform", `rotate(${-bearing})`);
-    g.querySelectorAll(".gl-lat").forEach((e, k) => {
-      const lat = [-0.55, 0, 0.55][k], rr = 26 * Math.sqrt(1 - lat * lat);
-      e.setAttribute("rx", rr); e.setAttribute("ry", Math.max(0.5, rr * Math.cos(pitch * Math.PI / 180)));
-      e.setAttribute("cy", lat * 26 * Math.sin(pitch * Math.PI / 180));
-    });
-    g.querySelector(".gl-mer").setAttribute("ry", 26);
-    g.querySelector(".gl-n").setAttribute("transform", `translate(0,${-ry - 1})`);
-    g.title = `Tilt ${Math.round(pitch)}° · turn ${Math.round(((bearing % 360) + 360) % 360)}°. Drag to tilt and turn, double-click to reset.`;
-  }
+  // ---------- Tilt globe: drag it to tilt (up/down) and turn (left/right) the 3D map ----------
+  // Only the viewing angle changes; the map's position and zoom stay put. Double-click resets
+  // the angle. Tilt goes almost to a side view. Both linked maps follow it.
+  const GLOBE_R = 27;                           // same size and place as before (68px box)
   function initGlobe() {
-    const g = $("#globe");
-    let drag = null;
-    let lastDown = 0;
-    const reset = () => {
-      const home = { ...(sideBySide() ? VIEWS3D.cmp : VIEWS3D.south) };
-      set3dView({ ...home, transitionDuration: 600, transitionInterpolator: new deck.FlyToInterpolator() });
-    };
-    g.addEventListener("pointerdown", e => {
+    const el = $("#globe");
+    const svg = d3.select(el).select("svg");
+    svg.selectAll("*").remove();
+    const grad = svg.append("defs").append("radialGradient").attr("id", "globeShade").attr("cx", "38%").attr("cy", "32%").attr("r", "75%");
+    grad.append("stop").attr("offset", "0%").attr("stop-color", "#5a6470");
+    grad.append("stop").attr("offset", "100%").attr("stop-color", "#111418");
+    const g = svg.append("g");
+    g.append("circle").attr("r", GLOBE_R).attr("fill", "url(#globeShade)").attr("stroke", "rgba(255,255,255,.35)");
+    g.append("path").attr("class", "g-grat");
+    g.append("path").attr("class", "g-ground");
+    g.append("circle").attr("class", "g-north").attr("r", 3.6);
+    g.append("text").attr("class", "g-n").attr("text-anchor", "middle").attr("dy", "0.35em").text("N");
+    let drag = null, lastDown = 0;
+    const reset = () => set3dView({ ...viewState3d, pitch: VIEWS3D.south.pitch, bearing: VIEWS3D.south.bearing, transitionDuration: 600, transitionInterpolator: new deck.FlyToInterpolator() });
+    el.addEventListener("pointerdown", e => {
       const now = Date.now();
-      if (now - lastDown < 350) { lastDown = 0; drag = null; reset(); return; }   // double-click resets
+      if (now - lastDown < 350) { lastDown = 0; drag = null; reset(); return; }   // double-click resets the angle
       lastDown = now;
-      drag = { x: e.clientX, y: e.clientY, vs: { ...viewState3d } }; g.setPointerCapture(e.pointerId); g.classList.add("on");
+      drag = { x: e.clientX, y: e.clientY, p: viewState3d.pitch, b: viewState3d.bearing }; el.setPointerCapture(e.pointerId); el.classList.add("on");
     });
-    g.addEventListener("pointermove", e => {
+    el.addEventListener("pointermove", e => {
       if (!drag) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      set3dView({ ...drag.vs, bearing: drag.vs.bearing - dx * 0.8, pitch: Math.max(0, Math.min(MAX_PITCH, drag.vs.pitch + dy * 0.5)) });
+      globeUsed = true;
+      const pitch = Math.max(0, Math.min(MAXPITCH, drag.p + (e.clientY - drag.y) * 0.7));
+      const bearing = drag.b - (e.clientX - drag.x) * 0.9;
+      set3dView({ ...viewState3d, pitch, bearing, transitionDuration: 0 });
     });
-    const end = () => { drag = null; g.classList.remove("on"); };
-    g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
-
+    const end = () => { drag = null; el.classList.remove("on"); };
+    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
     drawGlobe();
+  }
+  function drawGlobe() {
+    const el = $("#globe");
+    if (!el || !el.querySelector(".g-grat")) return;
+    const { pitch = 0, bearing = 0 } = viewState3d;
+    // Looking down at the north pole = map seen from straight above; tilting moves the view toward the equator
+    const proj = d3.geoOrthographic().scale(GLOBE_R).translate([0, 0]).clipAngle(90).rotate([bearing, -90 + pitch]);
+    const path = d3.geoPath(proj);
+    const g = d3.select(el).select("g");
+    g.select(".g-grat").attr("d", path(d3.geoGraticule().step([30, 30])()));
+    g.select(".g-ground").attr("d", path({ type: "LineString", coordinates: d3.range(0, 361, 5).map(x => [x, 0]) }));
+    const n = proj([180, 0]) || [0, -GLOBE_R];
+    g.select(".g-north").attr("cx", n[0]).attr("cy", n[1]);
+    g.select(".g-n").attr("x", n[0]).attr("y", n[1]);
+    el.title = `Tilt ${Math.round(pitch)}° · turn ${Math.round(((bearing % 360) + 360) % 360)}°\nDrag up/down to tilt, left/right to turn. Double-click to reset.`;
   }
   function init3d() { make3d("A"); }
   function fly3d(k) {
@@ -243,6 +305,14 @@
   }
   function render3d() {
     if (sideBySide() && !decks.B) make3d("B");
+    // Entering the net-change map tilts the camera low so prisms below the ground are visible;
+    // leaving it restores the previous tilt. Once the tilt globe is used, this stops.
+    const chg = changeMode();
+    if (chg !== lastChg && st.view === "3d" && !globeUsed) {
+      if (chg) { pitchBeforeChg = viewState3d.pitch; set3dView({ ...viewState3d, pitch: 74, transitionDuration: 700, transitionInterpolator: new deck.FlyToInterpolator() }); }
+      else if (pitchBeforeChg != null) set3dView({ ...viewState3d, pitch: pitchBeforeChg, transitionDuration: 700, transitionInterpolator: new deck.FlyToInterpolator() });
+    }
+    lastChg = chg;
     Object.entries(decks).forEach(([side, d]) => d.setProps({ layers: layers3d(side) }));
   }
 
@@ -340,7 +410,7 @@
   function renderFlatOne(F) {
     const hov = st.hover, sel = st.area, hi = c => c === hov || c === sel;
     F.g.select(".cmas").selectAll("path")
-      .attr("fill", f => hi(f.properties.code) ? ACCENT : colorOf(sideVal(f.properties.code, F.side)))
+      .attr("fill", f => hi(f.properties.code) ? HL() : colorOf(sideVal(f.properties.code, F.side)))
       .attr("stroke", f => hi(f.properties.code) ? "#7a2e07" : "#7d97b3")
       .attr("stroke-width", f => hi(f.properties.code) ? 2.2 : 0.8);
     F.g.select(".roo")
@@ -386,13 +456,12 @@
     const chg = F.side === "A" && changeMode();
     lab.each(function (d) {
       const [x, y] = inv([d.lx, d.ly]);
-      const b = binOf(d.v, scaleKey());
-      const dark = !d.moved && d.code !== "ROO" && (chg ? (b <= 0 || b >= 6) : b >= 4);
+      const dark = !d.moved && d.code !== "ROO" && (chg ? netBin(d.v) >= 2 : binOf(d.v, scaleKey()) >= 4);
       const g = d3.select(this).classed("dark", dark).attr("transform", `translate(${x},${y}) scale(${1 / k})`);
       g.select(".nm").attr("text-anchor", "middle").attr("y", -2).attr("font-size", 11.5).attr("stroke-width", 3)
         .text(d.code === "ROO" ? "Rest of Ontario" : NAMES[d.code].replace(" (Ontario part)", ""));
       g.select(".nv").attr("text-anchor", "middle").attr("y", 11).attr("font-size", 11).attr("stroke-width", 3)
-        .text((chg ? pctTxt(d.v) : fmtVal(d.v)) + (d.code === "ROO" && !chg ? (st.measure === "count" ? " cases" : " per 1,000") : ""));
+        .text((chg ? fmtNet(d.v) : fmtVal(d.v)) + (d.code === "ROO" && !chg ? (st.measure === "count" ? " cases" : " per 1,000") : ""));
     });
     F.g.select(".leaders").selectAll("line").data(items.filter(d => d.moved), d => d.code)
       .join("line").attr("class", "leader")
@@ -763,19 +832,25 @@
   // Component G: legend
   // ======================================================================
   function renderLegend() {
-    const key = scaleKey(), b = BINS[key].breaks, f = BINS[key].fmt, ramp = changeMode() ? DIV : RAMP;
+    const key = scaleKey(), f = BINS[key].fmt, ramp = changeMode() ? DIV : RAMP;
+    // net change: ticks at −biggest ... −smallest, 0, +smallest ... +biggest
+    const b = changeMode() ? [...BINS[key].breaks].reverse().map(v => -v).concat([0], BINS[key].breaks) : BINS[key].breaks;
     const labels = ramp.map((_, k) => k === 0 ? `< ${f(b[0])}` : k === ramp.length - 1 ? `${f(b[k - 1])} or more` : `${f(b[k - 1])}–${f(b[k])}`);
     const [, , ye, yl] = span();
     const title = changeMode()
-      ? `Change in ${st.measure === "count" ? "total cases" : "cases per 1,000"}, ${ye}→${yl}`
+      ? `Net change in ${st.measure === "count" ? "total cases" : "cases per 1,000"}, ${ye}→${yl}`
       : st.measure === "count" ? "Total cases" : "Cases per 1,000 residents";
     const yr = sideBySide() ? `${yA()} and ${yB()}` : st.cmpOn && st.mapShows === "B" ? yB() : (isIntro() ? null : yA());
-    const n = ramp.length, w = 36;   // 34px swatch + 2px gap
-    const tf = v => key === "count" ? (v >= 1000 ? v / 1000 + "k" : String(v)) : f(v);
+    const n = ramp.length, w = changeMode() ? 32 : 36;   // swatch + 2px gap
+    const tf = v => key === "count" ? (v >= 1000 ? v / 1000 + "k" : String(v))
+      : key === "changeCount" ? (v === 0 ? "0" : signed(v, a => a >= 1000 ? a / 1000 + "k" : String(a))) : v === 0 ? "0" : f(v);
+    const partial = changeMode() && (yA() === 2026 || yB() === 2026);
     $("#legend").innerHTML = `<h4>${title}${yr && !changeMode() && !sideBySide() ? " · " + yr : ""}</h4>
-      <div class="bar">${ramp.map(c => `<span style="background:${c}"></span>`).join("")}</div>
+      <div class="bar${changeMode() ? " net" : ""}">${ramp.map(c => `<span style="background:${c}"></span>`).join("")}</div>
       <div class="ticks-l" style="width:${n * w}px">${b.map((v, k) => `<span style="left:${(k + 1) * w - 1}px">${tf(v)}</span>`).join("")}</div>
-      <div class="extra"><span><i style="background:${GREY}"></i>Rest of Ontario</span><span><i style="background:${ACCENT}"></i>Highlighted</span></div>`;
+      ${changeMode() ? `<div class="extra net-key"><span><i style="background:${NET_DOWN[2]}"></i>Net decrease${st.view === "3d" ? " · sinks" : ""}</span><span><i style="background:${NET_UP[2]}"></i>Net increase${st.view === "3d" ? " · rises" : ""}</span></div>` : ""}
+      ${partial ? `<div class="partial">2026 is March only: this compares one quarter with a full-year average</div>` : ""}
+      <div class="extra"><span><i style="background:${GREY}"></i>Rest of Ontario</span><span><i style="background:${HL()}"></i>Highlighted</span></div>`;
     $("#legend").title = `${PROG_NAME[st.prog]} · ${st.view === "3d" ? "prism height and colour" : "colour"}${sideBySide() ? " · same scale on both maps" : ""}`;
   }
 
@@ -863,12 +938,19 @@
   }
   function renderMapShows() {
     const box = $("#mapShows");
-    box.hidden = true; return;   // the Maps menu was removed: comparing always shows A over B
+    // Toggle between the two comparison maps: side by side, or one net-change map
+    box.hidden = !st.cmpOn;
     if (!st.cmpOn) return;
     const [, , ye, yl] = span();
-    const opts = [["side", "Side by side", "s"], ["A", `${yA()} only`, "a"], ["B", `${yB()} only`, "b"], ["change", yA() === yB() ? "Change" : `Change ${ye}→${yl}`, "c"]];
-    box.innerHTML = `<label for="mapShowsSel">Maps</label><select id="mapShowsSel">${opts.map(([k, l]) => `<option value="${k}"${st.mapShows === k ? " selected" : ""}>${l}</option>`).join("")}</select>`;
-    $("#mapShowsSel").onchange = e => { st.mapShows = e.target.value; refreshAll(); };
+    const same = yA() === yB();
+    const opts = [["side", "Side by side"], ["change", same ? "Net change" : `Net change ${ye}→${yl}`]];
+    box.innerHTML = `<span class="ms-lab">Compare as</span><div class="ms-seg" role="group" aria-label="Comparison map">${opts.map(([k, l]) =>
+      `<button data-ms="${k}" aria-pressed="${st.mapShows === k}"${k === "change" && same ? ' disabled title="Pick two different years"' : ""}>${l}</button>`).join("")}</div>`;
+    box.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => {
+      st.cmpView = st.mapShows = b.dataset.ms;
+      if (st.view === "flat") initFlat();
+      refreshAll();
+    });
   }
 
   // ======================================================================
@@ -916,7 +998,7 @@
     st.cmpOn = on;
     document.body.classList.toggle("comparing", on);
     if (on && st.cmpT === st.t) st.cmpT = st.t > 7 ? st.t - 7 : NY;
-    st.mapShows = on ? "side" : "A";
+    st.mapShows = on ? st.cmpView : "A";
     if (st.view === "flat") initFlat();   // the map area changed size
     refreshAll();
   }
