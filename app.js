@@ -593,7 +593,12 @@
     const i = me.i;
     const rows = CODES.map(c => ({ c, v: value(c, i) })).sort((a, b) => b.v - a.v);
     const max = Math.max(...rows.map(r => r.v));
-    const chg = c => other && other.year !== me.year ? `<span class="chg">${pctTxt((value(c, i) / value(c, other.i) - 1) * 100)} vs ${other.year}</span>` : "";
+    // always later year vs earlier year, whichever slider holds which
+    const chg = c => {
+      if (!other || other.year === me.year) return "";
+      const [e, l, ye, yl] = me.year > other.year ? [other.i, i, other.year, me.year] : [i, other.i, me.year, other.year];
+      return `<span class="chg">${pctTxt((value(c, l) / value(c, e) - 1) * 100)} ${ye}→${yl}</span>`;
+    };
     const scaleColor = v => RAMP[binOf(v, st.measure)];
     const li = r => `<div class="li ${r.c === st.area ? "sel" : ""} ${r.c === st.hover ? "hl" : ""}" data-code="${r.c}">
         <span>${NAMES[r.c]}${chg(r.c)}</span><span class="v">${fmtVal(r.v)}</span>
@@ -753,9 +758,11 @@
     const a = st.area, cnt = st.measure === "count";
     const fv = v => cnt ? Math.round(v).toLocaleString("en-CA") : v.toFixed(1);
     const sv = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + fv(Math.abs(v));
-    const vA = value(a, iA()), vB = value(a, iB()), d = vA - vB;
+    const vA = value(a, iA()), vB = value(a, iB());
+    // Change always runs forward in time: the later year minus the earlier one, whichever slider holds it
+    const [ie, il, ye, yl] = span(), vE = value(a, ie), vL = value(a, il), d = vL - vE;
     const unit = cnt ? "cases" : "per 1,000 residents";
-    const rows = CODES.map(c => ({ c, d: value(c, iA()) - value(c, iB()) })).sort((p, q) => Math.abs(q.d) - Math.abs(p.d));
+    const rows = CODES.map(c => ({ c, d: value(c, il) - value(c, ie) })).sort((p, q) => Math.abs(q.d) - Math.abs(p.d));
     const shown = cmpAll ? rows : rows.slice(0, 5);
     const maxAbs = Math.max(...rows.map(r => Math.abs(r.d))) || 1;
     const bar = r => {
@@ -769,15 +776,15 @@
         <div class="tile"><div class="tl">A · ${yA()}</div><div class="tv">${fv(vA)}</div><div class="tn">${sub(iA())}</div></div>
         <div class="tile b"><div class="tl">B · ${yB()}</div><div class="tv">${fv(vB)}</div><div class="tn">${sub(iB())}</div></div>
       </div>
-      <div class="tile wide"><div class="tl">${yA()} minus ${yB()}</div>
+      <div class="tile wide"><div class="tl">${yl} minus ${ye}</div>
         <div class="tv big ${d > 0 ? "up" : d < 0 ? "down" : ""}">${sv(d)}</div>
-        <div class="tn">${vB ? pctTxt((vA / vB - 1) * 100) + ` relative to ${yB()}` : ""} · ${unit}</div></div>
+        <div class="tn">${vE ? pctTxt((vL / vE - 1) * 100) + ` relative to ${ye}` : ""} · ${unit}</div></div>
       <div class="sec-title" style="margin-top:14px">Largest regional changes</div>
       <div class="dv-head"><span>Decrease</span><span>Increase</span></div>
       <div class="dv-list">${shown.map(r => `<div class="dv-row ${r.c === st.area ? "sel" : ""} ${r.c === st.hover ? "hl" : ""}" data-code="${r.c}">
           <div class="dv-top"><span>${NAMES[r.c]}</span><b>${sv(r.d)}</b></div>
           <div class="dv-track"><span class="dv-mid"></span>${bar(r)}</div></div>`).join("")}</div>
-      <div class="dv-foot">By absolute change, ${yB()} to ${yA()}. <button class="linkish" id="dvMore">${cmpAll ? "Show top 5" : "Show all 15"}</button></div>
+      <div class="dv-foot">By absolute change, ${ye} to ${yl}. <button class="linkish" id="dvMore">${cmpAll ? "Show top 5" : "Show all 15"}</button></div>
     </div>`;
   }
   function bindCmp(body) {
