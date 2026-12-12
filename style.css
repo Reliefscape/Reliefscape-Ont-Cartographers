@@ -569,3 +569,12 @@ html, body { background: #000; }
 #sideHeads .side-head-b .chip { background: var(--cmp); }
 /* lighter grey map under the black interface */
 #stage { background: radial-gradient(ellipse at 55% 40%, #5a5e63 0%, #4a4e53 60%, #3c3f43 100%); }
+/* no preset-view buttons; comparison maps sit side by side, A left and B right,
+   in the space beside the windows (map A also runs under the windows) */
+#zoomCtl, .zoom-ctl { display: none !important; }
+body.side #stage .map { top: 0; height: 100%; left: 0; width: calc(var(--dock) + (100% - var(--dock)) / 2); }
+body.side #stage .map-b { top: 0; left: calc(var(--dock) + (100% - var(--dock)) / 2); width: calc((100% - var(--dock)) / 2); border-top: 0; border-left: 2px solid var(--cmp); }
+#headA { top: 62px; left: calc(var(--dock) + 22px); }
+#headB { top: 62px; left: calc(var(--dock) + (100% - var(--dock)) / 2 + 14px); }
+#sideHeads #headA { top: 62px; left: calc(var(--dock) + 22px); }
+#sideHeads #headB { top: 62px; left: calc(var(--dock) + (100% - var(--dock)) / 2 + 14px); }

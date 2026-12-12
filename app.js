@@ -183,10 +183,10 @@
     const hd = $(".topbar").getBoundingClientRect().bottom;
     const dk = $("#dock").getBoundingClientRect().right;
     const tl = window.innerHeight - $("#timeline").getBoundingClientRect().top;
-    const two = sideBySide();
-    return { left: Math.round(dk + 10), right: 10,
-      top: Math.round(!two || side === "A" ? hd + 8 : 8),
-      bottom: Math.round(!two || side === "B" ? tl + 8 : 8) };
+    // left padding = whatever part of this map sits under the windows
+    const el = $(side === "B" ? (st.view === "flat" ? "#mapflatB" : "#map3dB") : (st.view === "flat" ? "#mapflat" : "#map3d"));
+    const left = el ? el.getBoundingClientRect().left : 0;
+    return { left: Math.round(Math.max(0, dk - left) + 10), right: 10, top: Math.round(hd + 8), bottom: Math.round(tl + 8) };
   }
   function set3dView(vs) {                      // one view state shared by both 3D maps
     const { padding, ...rest } = vs;
@@ -275,7 +275,8 @@
   function freeBox(F) {
     const { width, height } = F.svg.node().getBoundingClientRect();
     const p = overlayPad(F.side);
-    return [p.left + 10, p.top + 10, width - p.right - 10, height - p.bottom - 10];
+    const lab = sideBySide() ? 70 : 10;   // room for the long labels at the edges
+    return [p.left + lab, p.top + 30, width - p.right - lab, height - p.bottom - 10];
   }
   function zoomFlatOne(F, k, dur) {
     const [L, T, R, B] = freeBox(F);
@@ -427,7 +428,7 @@
       <h3>How to use it</h3>
       <ol>
         <li><b>Drag slider A or slider B</b> along the bottom to pick two years, or press <b>Play</b> to move year A through time. Two linked maps then show year A (top) and year B (bottom). Red zones mark major events; click an event name to jump to it. Arrow keys step one year.</li>
-        <li><b>Compare:</b> this window compares the two years in every chart, and a second window sums up A vs B with the largest regional changes. <b>Swap years</b> flips them, and the <b>Maps</b> menu can show one year, or the change between them. Drag a slider back to <b>Intro</b> to return here.</li>
+        <li><b>Compare:</b> this window compares the two years in every chart, and a second window sums up A vs B with the largest regional changes. <b>Swap years</b> flips them. Drag a slider back to <b>Intro</b> to return here.</li>
         <li><b>Pick a program</b> with the OW / ODSP switch above the map.</li>
         <li><b>Count or rate:</b> the switch at the top right changes between total cases and cases per 1,000 residents.</li>
         <li><b>Hover</b> over a prism or area for its numbers; <b>click</b> one to see who makes up its caseload.</li>
@@ -792,13 +793,16 @@
   }
   function togglePlay() {
     if (st.playing) { clearInterval(st.playing); st.playing = null; $("#play").innerHTML = "&#9654; Play"; return; }
-    if (st.t >= NY) setT(1);
+    // Play runs year A through time against a fixed B of 2003
+    st.t = st.t >= NY || st.t === 0 ? 1 : st.t;
+    if (!st.cmpOn) setCompare(true);
+    st.cmpT = 1; refreshAll();
     $("#play").innerHTML = "&#10074;&#10074; Pause";
     st.playing = setInterval(() => { if (st.t >= NY) togglePlay(); else setT(st.t + 1); }, 900);
   }
   function renderMapShows() {
     const box = $("#mapShows");
-    box.hidden = !st.cmpOn;
+    box.hidden = true; return;   // the Maps menu was removed: comparing always shows A over B
     if (!st.cmpOn) return;
     const [, , ye, yl] = span();
     const opts = [["side", "Side by side", "s"], ["A", `${yA()} only`, "a"], ["B", `${yB()} only`, "b"], ["change", yA() === yB() ? "Change" : `Change ${ye}→${yl}`, "c"]];
@@ -825,7 +829,7 @@
       const was = lastSide;
       lastSide = side;
       if (!side && decks.B) { decks.B.finalize(); delete decks.B; }
-      if (was !== null) set3dView({ ...viewState3d, zoom: viewState3d.zoom + (side ? -0.75 : 0.75) });
+      if (was !== null) set3dView({ ...viewState3d, zoom: viewState3d.zoom + (side ? -1.2 : 1.2) });
       if (flats.A) requestAnimationFrame(initFlat);
     }
   }
