@@ -603,7 +603,7 @@
         <span>${NAMES[r.c]}${chg(r.c)}</span><span class="v">${fmtVal(r.v)}</span>
         <span class="bar" style="width:${Math.max(2, r.v / max * 100)}%;background:${scaleColor(r.v)}"></span></div>`;
     const roo = value("ROO", i), on = value("ON", i);
-    return `<div class="list-title">${me.year} caseloads <span class="win-tag">${w === "A" ? (st.cmpOn ? "Main year" : "Selected year") : "Comparison year"}</span></div>
+    return `<div class="list-title">${me.year} caseloads by area <span class="win-tag">${w === "A" ? (st.cmpOn ? "Main year" : "Selected year") : "Comparison year"}</span></div>
       <div class="list-sub">${PROG_NAME[st.prog]} · ${yearTag(me.year).toLowerCase()} · ${st.measure === "count" ? "total cases" : "cases per 1,000 residents"} · hover a row to find it on the map, click to select</div>
       <div class="list">
         ${rows.map(li).join("")}
