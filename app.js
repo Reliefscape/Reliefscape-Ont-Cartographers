@@ -571,9 +571,10 @@
       ${other ? `<div class="sec-title">Year A vs year B · overview</div><span class="date-chip">${me.year}</span><span class="vs">vs</span><span class="date-chip b">${other.year}</span>`
         : `<div class="sec-title">Year overview</div><span class="date-chip">${me.year}</span>`}<span class="prog-chip">${PROG_NAME[st.prog]}</span>
       <div class="area-row">Showing <select aria-label="Area">${opts}</select></div>
-      ${other ? "" : `<div class="headline"><span class="big">${Math.round(cases).toLocaleString("en-CA")}</span><span class="unit">cases · ${rate.toFixed(1)} per 1,000 residents</span></div>
+      ${other ? "" : `<div class="headline"><span class="big">${Math.round(cases).toLocaleString("en-CA")}</span>${totSeg(w)}<span class="unit">cases · ${rate.toFixed(1)} per 1,000 residents</span></div>
       <div class="qnote">${yearTag(me.year)}${nQ(me.year) < 4 ? " (the rest of the year isn't published yet)" : ""}</div>
       <div class="delta">${yr ? `<b>${cases >= yr ? "▲" : "▼"} ${Math.abs((cases / yr - 1) * 100).toFixed(1)}%</b> vs ${me.year - 1} · ` : ""}<b>${pctTxt(since)}</b> since 2003${other && other.year !== me.year ? ` · <b>${pctTxt((cases / api.cases(a, other.i) - 1) * 100)}</b> vs ${other.year}` : ""}</div>`}
+      ${views.tot === "trend" && !other ? totBox("A") : ""}
       ${other ? cmpHtml() : ""}
       ${other ? `<div class="sec-title" style="margin-top:14px">Who makes up the caseload · A vs B</div>` : ""}
       <div class="charts${other ? " cmp" : ""}">
@@ -623,8 +624,9 @@
     const famShare = f => api.field(a, f, i) / api.cases(a, i);
     const FAM = [["Single", "fts"], ["Sole parent", "ftsp"], ["Couple", "ftc"]].sort((x, y) => famShare(y[1]) - famShare(x[1]));
     const SIZE = [["1 person", "fs1"], ["2 people", "fs2"], ["3 or more", "fs3"]];
-    document.querySelectorAll(`#${w}-cSex`).forEach(el => el.closest(".charts").querySelectorAll(".mini-seg").forEach(sg =>
+    document.querySelectorAll(`#${w}-cSex`).forEach(el => el.closest(".panel").querySelectorAll(".mini-seg").forEach(sg =>
       sg.querySelectorAll("button").forEach(b => b.onclick = () => setChartView(sg.dataset.k, b.dataset.sv))));
+    if (views.tot === "trend") totTrend(w, me, other);
     if (views.sex === "trend") sexTrend(w, me, other);
     else if (other) gpie2(`${w}-cSex`, SEX, SEXCOL, a, i, other.i, me.year, other.year);
     else gpie(`${w}-cSex`, SEX, SEXCOL, a, i, ref, refY);
@@ -636,7 +638,7 @@
   }
 
   // Each chart has a "This year | Trend" switch; the choice is shared by both windows
-  const views = { sex: "year", age: "year", fam: "year", size: "year" };
+  const views = { tot: "year", sex: "year", age: "year", fam: "year", size: "year" };
   const setChartView = (k, v) => { views[k] = v; refreshAll(); };
   const TCOL = ["#1fab9c", "#d9822b", "#9d7fe8"];   // validated (dark surface) for 3-line trends
   const TREND = {
@@ -644,6 +646,41 @@
     fam: [["Single", "fts"], ["Sole parent", "ftsp"], ["Couple", "ftc"]],
     size: [["1 person", "fs1"], ["2 people", "fs2"], ["3 or more", "fs3"]],
   };
+  const totBox = w => `<div class="chart tot-box"><h5>${PROG_NAME[st.prog]} ${st.measure === "count" ? "cases" : "cases per 1,000 residents"}, 2003–2026</h5><svg id="${w}-cTot"></svg><div class="key"><span><i class="ev"></i>Recession and COVID-19</span></div></div>`;
+  function totSeg(w) {
+    return `<span class="mini-seg tot-seg" data-k="tot" title="Total caseload over time"><button data-sv="year" aria-pressed="${views.tot === "year"}">This year</button><button data-sv="trend" aria-pressed="${views.tot === "trend"}">Trend</button></span>`;
+  }
+  // Total caseload (or rate) of the selected area over time; event zones shaded, year(s) marked
+  function totTrend(w, me, other) {
+    const el = document.getElementById(`${w}-cTot`); if (!el) return;
+    const a = st.area, W = el.clientWidth, h = 120; el.style.height = h + "px";
+    const m = { l: 34, r: 8, t: 8, b: 16 }, g = d3.select(el);
+    const ser = YEARS.map(y => value(a, YQ[y]));
+    const x = d3.scaleLinear([YEARS[0], YEARS[NY - 1]], [m.l, W - m.r]);
+    const y = d3.scaleLinear([0, d3.max(ser) * 1.1], [h - m.b, m.t]).nice();
+    S.EVENTS.forEach(e => g.append("rect").attr("class", "keep").attr("x", x(e.start - 0.5)).attr("width", x(e.end + 0.5) - x(e.start - 0.5))
+      .attr("y", m.t).attr("height", h - m.b - m.t).attr("fill", "rgba(229,72,72,.16)"));
+    g.append("g").attr("class", "grid").selectAll("line").data(y.ticks(3)).join("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y).attr("y2", y);
+    g.append("g").selectAll("text").data(y.ticks(3)).join("text").attr("x", m.l - 4).attr("y", d => y(d) + 3).attr("text-anchor", "end").text(st.measure === "count" ? d3.format("~s") : d3.format("~g"));
+    [2003, 2010, 2020].forEach(yy => g.append("text").attr("x", x(yy)).attr("y", h - 3).attr("text-anchor", "middle").text(yy));
+    g.append("path").attr("d", d3.line().x((_, k) => x(YEARS[k])).y(v => y(v))(ser)).attr("fill", "none").attr("stroke", "#e4e7ea").attr("stroke-width", 2);
+    const mark = (yr, col) => {
+      const k = YEARS.indexOf(yr);
+      g.append("line").attr("x1", x(yr)).attr("x2", x(yr)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", col).attr("stroke-dasharray", "2,2");
+      g.append("circle").attr("cx", x(yr)).attr("cy", y(ser[k])).attr("r", 4).attr("fill", col).attr("stroke", "#121417").attr("stroke-width", 2);
+    };
+    if (other && other.year !== me.year) mark(other.year, "var(--cmp-light)");
+    mark(me.year, other ? "#519ced" : "#f2f2f2");
+    const hl = g.append("line").attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "#aaa").attr("opacity", 0);
+    g.append("rect").attr("x", m.l).attr("y", 0).attr("width", W - m.l - m.r).attr("height", h).attr("fill", "transparent")
+      .on("mousemove", e => {
+        const yy = Math.round(x.invert(d3.pointer(e)[0])), k = YEARS.indexOf(Math.max(YEARS[0], Math.min(YEARS[NY - 1], yy)));
+        hl.attr("x1", x(YEARS[k])).attr("x2", x(YEARS[k])).attr("opacity", 1);
+        const ev = S.eventFor(YEARS[k]);
+        showTip(`<b>${YEARS[k]}</b> · ${NAMES[a]}<br>${Math.round(api.cases(a, YQ[YEARS[k]])).toLocaleString("en-CA")} cases · ${api.rate(a, YQ[YEARS[k]]).toFixed(1)} per 1,000${ev ? `<br><i>${ev.label}</i>` : ""}`, e.clientX, e.clientY);
+      })
+      .on("mouseleave", () => { hl.attr("opacity", 0); hideTip(); });
+  }
   function chartBox(w, k, title, id) {
     const tog = `<span class="mini-seg" data-k="${k}"><button data-sv="year" aria-pressed="${views[k] === "year"}">This year</button><button data-sv="trend" aria-pressed="${views[k] === "trend"}">Trend</button></span>`;
     let key = "";
@@ -850,7 +887,7 @@
       return `<span class="dv-bar" style="left:${r.d < 0 ? 50 - wd : 50}%;width:${Math.max(wd, 0.6)}%;background:${r.d < 0 ? "rgba(239,79,79,.4)" : "rgba(63,192,107,.4)"};box-shadow:inset 0 0 0 1.5px ${r.d < 0 ? "#ef4f4f" : "#3fc06b"}"></span>`;
     };
     return `<div class="cmp-block">
-      <div class="cmp-sub">${NAMES[a]} · ${cnt ? "total cases" : "cases per 1,000 residents"}</div>
+      <div class="cmp-sub">${NAMES[a]} · ${cnt ? "total cases" : "cases per 1,000 residents"}${totSeg("A")}</div>
       <div class="qnote">${qn(yA())}${yB() !== yA() && qn(yB()) !== qn(yA()) ? ` (${yA()}) · ${qn(yB())} (${yB()})` : ""}</div>
       <div class="tiles">
         <div class="tile"><div class="tl">A · ${yA()}</div><div class="tv">${fv(vA)}</div><div class="tn">${sub(iA())}</div></div>
@@ -859,6 +896,7 @@
       <div class="tile wide"><div class="tl">${yl} minus ${ye}</div>
         <div class="tv big ${d > 0 ? "up" : d < 0 ? "down" : ""}">${sv(d)}</div>
         <div class="tn">${vE ? pctTxt((vL / vE - 1) * 100) + ` relative to ${ye}` : ""} · ${unit}</div></div>
+      ${views.tot === "trend" ? `<div style="margin-top:10px">${totBox("A")}</div>` : ""}
       <div class="sec-title" style="margin-top:14px">Largest regional changes</div>
       <div class="dv-head"><span>Decrease</span><span>Increase</span></div>
       <div class="dv-list">${shown.map(r => `<div class="dv-row ${r.c === st.area ? "sel" : ""} ${r.c === st.hover ? "hl" : ""}" data-code="${r.c}">
@@ -880,7 +918,7 @@
   // outline in their own colour. Text, numbers, axes and lines stay solid.
   function seeThrough(root) {
     root.querySelectorAll(".chart svg path, .chart svg rect").forEach(el => {
-      if (el.getAttribute("fill") === "transparent") return;
+      if (el.getAttribute("fill") === "transparent" || el.classList.contains("keep")) return;
       const f = getComputedStyle(el).fill;
       if (!f || f === "none" || f === "rgba(0, 0, 0, 0)") return;
       el.style.fillOpacity = ".4"; el.style.stroke = f; el.style.strokeWidth = "1.5"; el.style.strokeOpacity = "1";
