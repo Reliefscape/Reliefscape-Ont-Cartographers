@@ -78,8 +78,7 @@
   <div id="timeline">
     <div class="tl-bar">
       <button id="play" class="tl-btn" aria-label="Play through the years">&#9654; Play</button>
-      <button id="cmpToggle" class="tl-btn cmp-toggle" aria-pressed="false" hidden>Compare years</button>
-      <button id="swapYears" class="tl-btn" hidden>Swap years</button>
+      <button id="cmpToggle" class="tl-btn cmp-toggle" aria-pressed="false" title="Compare two years: B starts at 2003 if it is on the intro">Compare</button>
       <div id="mapShows" hidden></div>
       <span class="tl-info">Yearly averages · 2003–2026 · red zones mark major events</span>
     </div>
@@ -129,40 +128,26 @@
   <!-- About page -->
   <article id="about" class="about" hidden>
     <div class="about-inner">
-      <h2>About the project</h2>
-      <p>Our project explores how Ontario's social assistance caseloads have changed geographically and over time, and whether those changes have been experienced equally across Ontario. Through this visualization we aim to highlight regional disparities, identify persistent and emerging patterns, and show how caseloads moved around major socioeconomic events, such as the 2008&ndash;09 recession and the COVID-19 pandemic.</p>
-      <p>The map is built to answer three questions: <strong>where</strong> in Ontario caseloads are concentrated, <strong>how</strong> each region changed from 2003 to 2026, and <strong>who</strong> makes up those caseloads.</p>
+      <h2>About Reliefscape</h2>
+      <p>Reliefscape maps Ontario's two social assistance programs, <strong>Ontario Works (OW)</strong> and the <strong>Ontario Disability Support Program (ODSP)</strong>, across the province's 15 census metropolitan areas from 2003 to 2026. It shows where caseloads are concentrated, how each area changed over time, and who makes up the caseload.</p>
 
-      <h3>Target audience</h3>
-      <p>Our primary audience is policy analysts and social service administrators, with social workers and nonprofit organizations as secondary audiences. By identifying regions with significant changes in caseloads, the map can support resource allocation, policy evaluation, and further investigation into regional social assistance needs.</p>
-
-      <h3>Visualization design</h3>
-      <p>We chose an interactive map because conventional graphs and tables don't show geographic and temporal patterns at the same time. The <strong>3D map</strong> emphasizes the size of regional differences through height and colour. The <strong>flat map</strong> gives a clearer top-down geography without perspective distortion, and writes each area's name and caseload directly on the map. The time slider, the charts and the &ldquo;What this data reveals&rdquo; window add numerical, demographic and historical context.</p>
-      <p><strong>Count vs rate.</strong> Raw counts make big cities look like the places of greatest need simply because more people live there. The rate view divides cases by population (cases per 1,000 residents), which shows how heavily each area relies on assistance relative to its size. Counts answer &ldquo;where is the workload?&rdquo;; rates answer &ldquo;where is the need highest relative to size?&rdquo;</p>
-
-      <h3>Data sources</h3>
+      <h3>How to read the map</h3>
       <ul>
-        <li><strong>Caseloads:</strong> Government of Ontario, Social Assistance Caseload data (data.ontario.ca): quarterly Ontario Works and ODSP cases for Ontario's 15 census metropolitan areas (CMAs) and for Ontario as a whole, March 2003 to March 2026, with breakdowns by family type, family size, age, sex and months on assistance.</li>
-        <li><strong>Boundaries:</strong> Statistics Canada 2021 Census Metropolitan Area cartographic boundary file (lcma000b21a), simplified for the web. Regions follow CMA boundaries, <em>not</em> Ontario's 444 municipalities. Ottawa&ndash;Gatineau shows the Ontario part only.</li>
-        <li><strong>Years:</strong> the map steps by year, 2003 to 2026. Each year's value is the average of its four quarterly counts (March, June, September and December), because caseloads are a count of open cases at a point in time. 2026 has only the March quarter so far. Hover an area to see each quarter's count.</li>
-        <li><strong>Population:</strong> Statistics Canada table 17-10-0148-01, July 1 estimates by CMA (2021 boundaries).</li>
-        <li><strong>Base map:</strong> Natural Earth (public domain).</li>
+        <li><strong>Height and colour</strong> show the same number: taller, darker prisms mean more cases. The colour scale stays the same in every year, so a colour always means the same amount.</li>
+        <li><strong>Total cases</strong> answers &ldquo;where is the workload?&rdquo;; <strong>rate per 1,000 residents</strong> answers &ldquo;where is need highest for an area's size?&rdquo; Switch between them in the top bar.</li>
+        <li><strong>Grey</strong> is the rest of Ontario outside the 15 metropolitan areas; it has no prism, so a large rural area never looks like a large caseload.</li>
+        <li><strong>Each year</strong> is the average of its four quarterly counts. Hover an area to see each quarter.</li>
+        <li><strong>Drag slider A</strong> to any year, or press <strong>Play</strong> to watch caseloads change from 2003 onward. Red zones on the timeline mark major events; click one to jump to it.</li>
+        <li><strong>Compare two years</strong> with the Compare button (or by moving slider B). Two linked maps show both years, and the window lists the areas that changed most.</li>
+        <li><strong>Net change</strong> turns the comparison into one map of the later year minus the earlier year: areas that grew rise in green, areas that shrank sink below the ground in red.</li>
+        <li><strong>Click an area</strong> on the map or in the ranked list to focus every chart on it. Drag the tilt globe to change the viewing angle; double-click it to reset.</li>
+        <li><strong>Flat Map</strong> gives a top-down view with each area's short name and value printed on the map; hover an area for its full name.</li>
       </ul>
       <div id="aboutDataStatus" class="callout" hidden></div>
 
-      <h3>Limitations</h3>
-      <ul>
-        <li><strong>Caseloads, not individuals.</strong> Each case may be one person or a family unit, so the data doesn't count how many people receive assistance.</li>
-        <li><strong>Active cases, not applicants.</strong> The data counts existing cases, not applications or refusals, so it may understate the full need.</li>
-        <li><strong>Geographic coverage.</strong> Data is reported for 15 CMAs rather than the 47 OW and ODSP service areas, which aren't publicly available. Everything outside the CMAs is shown as one grey &ldquo;Rest of Ontario&rdquo; area, calculated as the Ontario total minus the 15 CMAs.</li>
-        <li><strong>No data before 2003 by city.</strong> The only older series is a single province-wide monthly total back to 1969 that combines both programs, so the map starts in March 2003.</li>
-        <li><strong>Children.</strong> The data has no direct count of children, so the charts use family type (sole-support parents) and family size as the closest measures.</li>
-        <li><strong>Ontario-wide totals</strong> contain small fractional values (they appear to be weighted estimates) and are rounded for display.</li>
-      </ul>
-
       <h3>About us</h3>
-      <p>This visualization was developed as part of STA313: Data Visualization at the University of Toronto. Our goal is to make publicly available social assistance data more accessible, understandable and useful through interactive visual storytelling.</p>
-      <p class="muted">Interaction design inspired by map-plus-linked-panel explorers such as the Manhattan Population Explorer; all design and code here are our own.</p>
+      <p>Reliefscape was made by the Ontario Relief Cartographers for STA313: Data Visualization at the University of Toronto, to make public social assistance data easier to explore and understand.</p>
+      <p class="muted">Caseloads: Government of Ontario. Population and boundaries: Statistics Canada. Base map: Natural Earth.</p>
     </div>
   </article>
 </main>

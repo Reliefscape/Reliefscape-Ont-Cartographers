@@ -536,7 +536,7 @@ body.comparing #stage { --dock: 570px; }
 #timeline #mapShows option { color: #16191c; }
 /* both sliders are always shown; the Compare button is gone */
 #stage, body.comparing #stage { --tl: 112px; }
-#cmpToggle { display: none !important; }
+
 #timeline .badge-b.intro { background: #8a9097; }
 
 /* =====================================================================
@@ -650,3 +650,15 @@ body.comparing #panelA .date-chip:not(.b) { border-color: var(--bar-fill); color
 /* Net change: increase green, decrease red */
 .tooltip .net-up, #tooltip .net-up { color: #8fe3a6; }
 .tooltip .net-down, #tooltip .net-down { color: #f7a99b; }
+/* Flat map: short labels are hoverable and show the full name in the tooltip */
+.flat-label { cursor: pointer; }
+.flat-label text { pointer-events: all; }
+/* Introduction label: no border, not bold, slightly larger */
+#panelA .date-chip.intro-chip { border: 0; background: transparent; font-weight: 400; font-size: 18px; padding: 3px 0; }
+/* Intro question: not bold (no "Introduction" label above it) */
+#panelA .intro h2 { font-weight: 400; margin-top: 2px; }
+.chart h5.sex-h { display: flex; align-items: center; justify-content: space-between; }
+.mini-seg { display: inline-flex; border: 1px solid rgba(255,255,255,.22); border-radius: 6px; overflow: hidden; }
+.mini-seg button { font: inherit; font-size: 10.5px; font-weight: 500; padding: 1px 7px; border: 0; background: transparent; color: #b9c0c7; cursor: pointer; }
+.mini-seg button + button { border-left: 1px solid rgba(255,255,255,.22); }
+.mini-seg button[aria-pressed="true"] { background: rgba(255,255,255,.16); color: #fff; }

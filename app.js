@@ -18,7 +18,10 @@
   const YQ = Object.fromEntries(YEARS.map((y, k) => [y, k]));   // year -> index into the yearly arrays
   const nQ = y => QOF[YQ[y]].length;
   const yearTag = y => nQ(y) === 4 ? "Average of 4 quarters" : `${QOF[YQ[y]].map(k => QLAB[Q[k].slice(5)]).join(", ")} only`;
-  const NY = YEARS.length;                      // 24
+  const NY = YEARS.length;
+  // Short names for the flat map's labels; hovering an area or its label shows the full name and details
+  const ABBR = { "505": "OTT", "521": "KGN", "529": "PTBO", "532": "OSH", "535": "TOR", "537": "HAM", "539": "STC-N",
+    "541": "KCW", "543": "BRA", "550": "GUE", "555": "LDN", "559": "WIN", "568": "BAR", "580": "SUD", "595": "TBAY", ROO: "Rest of ON" };                      // 24
   const CODES = D.cmas.map(c => c.code);
   const NAMES = Object.fromEntries(D.cmas.map(c => [c.code, c.name]));
   NAMES.ROO = "Rest of Ontario";
@@ -452,14 +455,16 @@
     });
     const inv = t => [(t[0] - T.x) / k, (t[1] - T.y) / k];
     const lab = F.g.select(".labels").selectAll("g.flat-label").data(items, d => d.code)
-      .join(enter => { const g = enter.append("g").attr("class", "flat-label"); g.append("text").attr("class", "nm"); g.append("text").attr("class", "nv"); return g; });
+      .join(enter => { const g = enter.append("g").attr("class", "flat-label"); g.append("text").attr("class", "nm"); g.append("text").attr("class", "nv"); return g; })
+      .on("mousemove", (e, d) => { showTip(tipHtml(d.code), e.clientX, e.clientY); setHover(d.code, "map"); })
+      .on("mouseleave", () => { hideTip(); setHover(null, "map"); });
     const chg = F.side === "A" && changeMode();
     lab.each(function (d) {
       const [x, y] = inv([d.lx, d.ly]);
       const dark = !d.moved && d.code !== "ROO" && (chg ? netBin(d.v) >= 2 : binOf(d.v, scaleKey()) >= 4);
       const g = d3.select(this).classed("dark", dark).attr("transform", `translate(${x},${y}) scale(${1 / k})`);
       g.select(".nm").attr("text-anchor", "middle").attr("y", -2).attr("font-size", 11.5).attr("stroke-width", 3)
-        .text(d.code === "ROO" ? "Rest of Ontario" : NAMES[d.code].replace(" (Ontario part)", ""));
+        .text(ABBR[d.code] || d.code);
       g.select(".nv").attr("text-anchor", "middle").attr("y", 11).attr("font-size", 11).attr("stroke-width", 3)
         .text((chg ? fmtNet(d.v) : fmtVal(d.v)) + (d.code === "ROO" && !chg ? (st.measure === "count" ? " cases" : " per 1,000") : ""));
     });
@@ -536,25 +541,19 @@
 
   function introHtml() {
     return `<div class="intro">
-      <span class="date-chip">Introduction</span>
       <h2>Where are Ontario's social assistance caseloads, and how have they changed?</h2>
-      <p>This map shows <b>Ontario Works (OW)</b> and <b>Ontario Disability Support Program (ODSP)</b> caseloads for Ontario's 15 census metropolitan areas (CMAs), every year from 2003 to 2026. Each year is the average of its four quarterly counts (March, June, September and December); 2026 has March only so far.</p>
+      <p>Reliefscape reshapes Ontario into a landscape of need. Each region rises with its <b>Ontario Works (OW)</b> and <b>Ontario Disability Support Program (ODSP)</b> caseloads, so the places under the most pressure stand out at a glance. Move through the years, compare any two, and see where support matters most.</p>
+      <p>This interactive map shows every year from 2003 to 2026 for Ontario's 15 census metropolitan areas. Each year is the average of its four quarterly counts (March, June, September and December); 2026 has March only so far.</p>
       <h3>How to use it</h3>
       <ol>
-        <li><b>One year:</b> drag slider A onto a year (leave B on Intro) for one map and this window's charts and insights for that year. Press <b>Play</b> to watch the map change year by year. Red zones mark major events; click an event name to jump to it. Arrow keys step one year.</li>
-        <li><b>Compare two years:</b> also drag slider B onto a year. Two linked maps then show year A (left) and year B (right), this window adds an A vs B summary (both totals, the change, and the largest regional changes) and compares the two years in every chart. <b>Swap years</b> flips them; drag B back to Intro to leave the comparison, or A back to Intro to return here.</li>
+        <li><b>One year:</b> drag slider A onto a year (leave B on Intro) for one map and this window's charts and insights for that year. Press <b>Play</b> to watch the map change year by year. Red zones mark major events; click an event name to jump to it.</li>
+        <li><b>Compare two years:</b> press <b>Compare</b> (B starts at 2003) or drag slider B onto a year. <b>Side by side</b> shows the two-map comparison while <b>Net change</b> shows one map of the later year minus the earlier year. Press <b>Compare</b> again or drag B back to Intro to leave the comparison, or A back to Intro to return here.</li>
         <li><b>Pick a program</b> with the OW / ODSP switch above the map.</li>
         <li><b>Count or rate:</b> the switch at the top right changes between total cases and cases per 1,000 residents.</li>
         <li><b>Hover</b> over a prism or area for its numbers; <b>click</b> one to see who makes up its caseload.</li>
-        <li>Page 2 of the window lists every area. Hovering a row highlights it on the map.</li>
+        <li><b>Explore the window:</b> each chart has a <b>This year | Trend</b> switch. <i>This year</i> shows the breakdown for the selected year, and <i>Trend</i> shows how it has changed since 2003. Page 2 of the window lists every area, and hovering a row highlights it on the map.</li>
         <li>Switch between the <b>3D Map</b> and the <b>Flat Map</b> in the header; drag to pan, scroll to zoom, and right-drag to tilt the 3D map.</li>
       </ol>
-      <h3>Limitations</h3>
-      <ul>
-        <li>Counts are <b>cases</b> (a person or a family), not individuals, and active cases, not applications.</li>
-        <li>Areas follow Statistics Canada CMA boundaries, not Ontario's 444 municipalities. Everything else is the grey <b>Rest of Ontario</b> (Ontario total minus the 15 CMAs).</li>
-        <li>City-level data starts in 2003.</li>
-      </ul>
       <button class="cta">Start at the latest year →</button>
     </div>`;
   }
@@ -579,12 +578,12 @@
       ${other ? `<div class="sec-title" style="margin-top:14px">Who makes up the caseload · A vs B</div>` : ""}
       <div class="charts${other ? " cmp" : ""}">
         ${other ? `<div class="yr-key"><span><i class="a"></i>A · ${me.year}</span><span><i class="b"></i>B · ${other.year}</span></div>` : ""}
-        <div class="chart"><h5>Sex of case head over time${other ? " · A and B marked" : ""}</h5><div class="key"><span><i style="background:var(--series-f)"></i>Female</span><span><i style="background:var(--series-m)"></i>Male</span></div><svg id="${w}-cSex"></svg></div>
-        <div class="chart"><h5>Age of case head</h5><svg id="${w}-cAge"></svg></div>
-        <div class="chart"><h5>Family type</h5><svg id="${w}-cFam"></svg></div>
-        <div class="chart"><h5>Family size (people)</h5><svg id="${w}-cSize"></svg></div>
+        ${chartBox(w, "sex", "Sex of case head", "cSex")}
+        ${chartBox(w, "age", "Age of case head", "cAge")}
+        ${chartBox(w, "fam", "Family type", "cFam")}
+        ${chartBox(w, "size", "Family size (people)", "cSize")}
       </div>
-      ${other ? "" : `<div class="key" style="margin:2px 0 0">Dashed lines on the bars: ${ref} share</div>`}
+      ${other ? "" : `<div class="key" style="margin:2px 0 0">Dashed marks on the bars: ${ref} share</div>`}
       <div class="reveals"><h3>What this data reveals</h3>${story.map(p => `<p class="${p.cls}">${p.html}</p>`).join("")}</div>
     </div>`;
   }
@@ -617,7 +616,71 @@
   // ---------- small charts ----------
   function drawCharts(w, me, other) {
     const i = me.i, a = st.area;
-    (function () {
+    const ref = other ? other.i : 0, refY = other ? other.year : 2003;
+    const SEX = [["Female", "female"], ["Male", "male"]];
+    const SEXCOL = ["#f9b8d4", "#c4c8cc"];
+    const AGE = [["Under 25", "age24"], ["25–54", "age2554"], ["55+", "age55"]];
+    const famShare = f => api.field(a, f, i) / api.cases(a, i);
+    const FAM = [["Single", "fts"], ["Sole parent", "ftsp"], ["Couple", "ftc"]].sort((x, y) => famShare(y[1]) - famShare(x[1]));
+    const SIZE = [["1 person", "fs1"], ["2 people", "fs2"], ["3 or more", "fs3"]];
+    document.querySelectorAll(`#${w}-cSex`).forEach(el => el.closest(".charts").querySelectorAll(".mini-seg").forEach(sg =>
+      sg.querySelectorAll("button").forEach(b => b.onclick = () => setChartView(sg.dataset.k, b.dataset.sv))));
+    if (views.sex === "trend") sexTrend(w, me, other);
+    else if (other) gpie2(`${w}-cSex`, SEX, SEXCOL, a, i, other.i, me.year, other.year);
+    else gpie(`${w}-cSex`, SEX, SEXCOL, a, i, ref, refY);
+    [["age", "cAge", AGE], ["fam", "cFam", FAM], ["size", "cSize", SIZE]].forEach(([k, id, cats]) => {
+      if (views[k] === "trend") shareTrend(`${w}-${id}`, TREND[k], me, other);
+      else if (other) hbars2(`${w}-${id}`, cats, a, i, other.i, me.year, other.year);
+      else hbars(`${w}-${id}`, cats, a, i, ref, refY);
+    });
+  }
+
+  // Each chart has a "This year | Trend" switch; the choice is shared by both windows
+  const views = { sex: "year", age: "year", fam: "year", size: "year" };
+  const setChartView = (k, v) => { views[k] = v; refreshAll(); };
+  const TCOL = ["#1fab9c", "#d9822b", "#9d7fe8"];   // validated (dark surface) for 3-line trends
+  const TREND = {
+    age: [["Under 25", "age24"], ["25–54", "age2554"], ["55+", "age55"]],
+    fam: [["Single", "fts"], ["Sole parent", "ftsp"], ["Couple", "ftc"]],
+    size: [["1 person", "fs1"], ["2 people", "fs2"], ["3 or more", "fs3"]],
+  };
+  function chartBox(w, k, title, id) {
+    const tog = `<span class="mini-seg" data-k="${k}"><button data-sv="year" aria-pressed="${views[k] === "year"}">This year</button><button data-sv="trend" aria-pressed="${views[k] === "trend"}">Trend</button></span>`;
+    let key = "";
+    if (views[k] === "trend") key = k === "sex"
+      ? `<div class="key"><span><i style="background:var(--series-f)"></i>Female</span><span><i style="background:var(--series-m)"></i>Male</span></div>`
+      : `<div class="key">${TREND[k].map(([lab], j) => `<span><i style="background:${TCOL[j]}"></i>${lab}</span>`).join("")}</div>`;
+    return `<div class="chart"><h5 class="sex-h">${title}${tog}</h5>${key}<svg id="${w}-${id}"></svg></div>`;
+  }
+  // Share of cases over time for one breakdown (age, family type or size), year(s) marked
+  function shareTrend(id, cats, me, other) {
+    const a = st.area, el = document.getElementById(id); const W = el.clientWidth, h = 108; el.style.height = h + "px";
+    const m = { l: 30, r: 6, t: 6, b: 16 }, g = d3.select(el);
+    const ser = cats.map(([, f]) => YEARS.map(y => api.field(a, f, YQ[y]) / api.cases(a, YQ[y])));
+    const x = d3.scaleLinear([YEARS[0], YEARS[NY - 1]], [m.l, W - m.r]);
+    const y = d3.scaleLinear([0, d3.max(ser.flat()) * 1.08], [h - m.b, m.t]).nice();
+    g.append("g").attr("class", "grid").selectAll("line").data(y.ticks(3)).join("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y).attr("y2", y);
+    g.append("g").selectAll("text").data(y.ticks(3)).join("text").attr("x", m.l - 4).attr("y", d => y(d) + 3).attr("text-anchor", "end").text(d3.format(".0%"));
+    [2003, 2010, 2020].forEach(yy => g.append("text").attr("x", x(yy)).attr("y", h - 3).attr("text-anchor", "middle").text(yy));
+    const line = d3.line().x((_, k) => x(YEARS[k])).y(v => y(v));
+    ser.forEach((sr, j) => g.append("path").attr("d", line(sr)).attr("fill", "none").attr("stroke", TCOL[j]).attr("stroke-width", 2));
+    if (other && other.year !== me.year)
+      g.append("line").attr("x1", x(other.year)).attr("x2", x(other.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "var(--cmp-light)").attr("stroke-dasharray", "2,2");
+    g.append("line").attr("x1", x(me.year)).attr("x2", x(me.year)).attr("y1", m.t).attr("y2", h - m.b).attr("stroke", other ? "#519ced" : "#f2f2f2").attr("stroke-width", other ? 1.5 : 1).attr("stroke-dasharray", "2,2");
+    const k0 = YEARS.indexOf(me.year);
+    ser.forEach((sr, j) => g.append("circle").attr("cx", x(me.year)).attr("cy", y(sr[k0])).attr("r", 4).attr("fill", TCOL[j]).attr("stroke", "#121417").attr("stroke-width", 2));
+    const hl = g.append("line").attr("y1", m.t).attr("y2", h - m.b).attr("stroke", "#aaa").attr("opacity", 0);
+    g.append("rect").attr("x", m.l).attr("y", 0).attr("width", W - m.l - m.r).attr("height", h).attr("fill", "transparent")
+      .on("mousemove", e => {
+        const yy = Math.round(x.invert(d3.pointer(e)[0])), k = YEARS.indexOf(Math.max(YEARS[0], Math.min(YEARS[NY - 1], yy)));
+        hl.attr("x1", x(YEARS[k])).attr("x2", x(YEARS[k])).attr("opacity", 1);
+        showTip(`<b>${YEARS[k]}</b> · ${NAMES[a]}<br>` + cats.map(([lab], j) => `${lab}: ${Math.round(ser[j][k] * 100)}%`).join("<br>"), e.clientX, e.clientY);
+      })
+      .on("mouseleave", () => { hl.attr("opacity", 0); hideTip(); });
+  }
+  // Original chart: female and male case heads over time, with the year(s) marked
+  function sexTrend(w, me, other) {
+    const i = me.i, a = st.area;
       const el = document.getElementById(`${w}-cSex`); const W = el.clientWidth, h = 108;
       const m = { l: 30, r: 6, t: 6, b: 16 };
       const g = d3.select(el);
@@ -646,21 +709,94 @@
           showTip(`<b>${YEARS[k]}</b> · ${NAMES[a]}<br>Female: ${Math.round(female[k]).toLocaleString("en-CA")}<br>Male: ${Math.round(male[k]).toLocaleString("en-CA")}`, e.clientX, e.clientY);
         })
         .on("mouseleave", () => { hl.attr("opacity", 0); hideTip(); });
-    })();
-    const ref = other ? other.i : 0, refY = other ? other.year : 2003;
-    const AGE = [["<25", "age24"], ["25–54", "age2554"], ["55+", "age55"]];
-    const FAM = [["Single", "fts"], ["Sole parent", "ftsp"], ["Couple", "ftc"]];
-    const SIZE = [["1", "fs1"], ["2", "fs2"], ["3+", "fs3"]];
-    if (other) {
-      // merged comparison window: every chart shows year A against year B
-      pie2(`${w}-cAge`, AGE, a, i, other.i, me.year, other.year);
-      bars2(`${w}-cFam`, FAM, a, i, other.i, me.year, other.year);
-      bars2(`${w}-cSize`, SIZE, a, i, other.i, me.year, other.year);
-      return;
-    }
-    pie(`${w}-cAge`, AGE, a, i, ref, refY);
-    bars(`${w}-cFam`, FAM, a, i, ref, refY);
-    bars(`${w}-cSize`, SIZE, a, i, ref, refY);
+  }
+
+  // Sex of case head as a pie (shares of female + male case heads)
+  function gpie(id, cats, cols, a, i, ref, refY) {
+    const el = document.getElementById(id); const w = el.clientWidth, h = 92; el.style.height = h + "px";
+    const g = d3.select(el);
+    const sum = j => cats.reduce((t, [, f]) => t + api.field(a, f, j), 0);
+    const total = sum(i), total0 = sum(ref);
+    const vals = cats.map(([lab, f], k) => ({ lab, k, v: api.field(a, f, i), s: api.field(a, f, i) / total, s0: api.field(a, f, ref) / total0 }));
+    const r = 40, cx = r + 4, cy = h / 2;
+    const arcs = d3.pie().sort(null).value(d => d.v)(vals);
+    const tip = (e, d) => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${Math.round(d.v).toLocaleString("en-CA")} case heads (${(d.s * 100).toFixed(1)}%)<br><span class="muted">${refY}: ${(d.s0 * 100).toFixed(1)}%</span>`, e.clientX, e.clientY);
+    g.append("g").attr("transform", `translate(${cx},${cy})`).selectAll("path").data(arcs).join("path")
+      .attr("d", d3.arc().innerRadius(0).outerRadius(r)).attr("fill", d => cols[d.data.k]).attr("stroke", "#121417").attr("stroke-width", 2)
+      .on("mousemove", (e, d) => tip(e, d.data)).on("mouseleave", hideTip);
+    const key = g.append("g").attr("transform", `translate(${cx + r + 14},${cy - 18})`);
+    vals.forEach((d, k) => {
+      const row = key.append("g").attr("transform", `translate(0,${k * 28})`).on("mousemove", e => tip(e, d)).on("mouseleave", hideTip);
+      row.append("rect").attr("width", 9).attr("height", 9).attr("y", -1).attr("rx", 2).attr("fill", cols[k]);
+      row.append("text").attr("x", 13).attr("y", 7).text(d.lab);
+      row.append("text").attr("class", "val").attr("x", 13).attr("y", 19).text(`${Math.round(d.s * 100)}%`);
+    });
+  }
+  function gpie2(id, cats, cols, a, iA_, iB_, yA_, yB_) {
+    const el = document.getElementById(id); const w = el.clientWidth, h = 92; el.style.height = h + "px";
+    const g = d3.select(el);
+    const share = (f, j) => api.field(a, f, j) / cats.reduce((t, [, ff]) => t + api.field(a, ff, j), 0);
+    const vals = cats.map(([lab, f], k) => ({ lab, k, a: share(f, iA_), b: share(f, iB_) }));
+    const r = 30, cy = r + 4;
+    const tip = (e, d) => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${yA_} (A): ${(d.a * 100).toFixed(1)}%<br>${yB_} (B): ${(d.b * 100).toFixed(1)}%`, e.clientX, e.clientY);
+    [["a", yA_, "A"], ["b", yB_, "B"]].forEach(([key, yr, tag], n) => {
+      const cx = r + 4 + n * (2 * r + 16);
+      g.append("g").attr("transform", `translate(${cx},${cy})`).selectAll("path").data(d3.pie().sort(null).value(d => d[key])(vals)).join("path")
+        .attr("d", d3.arc().innerRadius(0).outerRadius(r)).attr("fill", d => cols[d.data.k]).attr("stroke", key === "a" ? "#519ced" : "#a898f2").attr("stroke-width", 1.5)
+        .on("mousemove", (e, d) => tip(e, d.data)).on("mouseleave", hideTip);
+      g.append("text").attr("x", cx).attr("y", cy + r + 14).attr("text-anchor", "middle").attr("class", `pie-yr ${key}`).text(`${tag} · ${yr}`);
+    });
+    const kx = 2 * (2 * r + 16) + 4;
+    const key = g.append("g").attr("transform", `translate(${kx},${cy - 14})`);
+    key.append("text").attr("x", 13).attr("y", -6).attr("class", "kh").text("A / B");
+    vals.forEach((d, k) => {
+      const row = key.append("g").attr("transform", `translate(0,${k * 22 + 6})`).on("mousemove", e => tip(e, d)).on("mouseleave", hideTip);
+      row.append("rect").attr("width", 9).attr("height", 9).attr("y", -6).attr("rx", 2).attr("fill", cols[k]);
+      const t = row.append("text").attr("x", 13).attr("y", 2).text(`${d.lab}  `);
+      t.append("tspan").attr("class", "val").text(`${Math.round(d.a * 100)}%`);
+      t.append("tspan").text(" / ");
+      t.append("tspan").attr("class", "val bval").text(`${Math.round(d.b * 100)}%`);
+    });
+  }
+
+  // Horizontal bars: one row per category, label on the left, share at the bar's end.
+  // A dashed tick marks the reference year's share.
+  function hbars(id, cats, a, i, ref, refY) {
+    const el = document.getElementById(id); const w = el.clientWidth;
+    const rowH = 22, h = cats.length * rowH + 4; el.style.height = h + "px";
+    const g = d3.select(el), lw = 74, pw = 34;
+    const total = api.cases(a, i);
+    const vals = cats.map(([lab, f]) => ({ lab, n: api.field(a, f, i), v: api.field(a, f, i) / total, v0: api.field(a, f, ref) / api.cases(a, ref) }));
+    const x = d3.scaleLinear([0, Math.max(...vals.flatMap(d => [d.v, d.v0])) * 1.02], [lw, w - pw]);
+    vals.forEach((d, k) => {
+      const y0 = 2 + k * rowH, bh = 14, yy = y0 + (rowH - bh) / 2 - 1;
+      g.append("text").attr("x", lw - 6).attr("y", yy + bh - 3).attr("text-anchor", "end").text(d.lab);
+      g.append("rect").attr("x", lw).attr("y", yy).attr("width", Math.max(1, x(d.v) - lw)).attr("height", bh).attr("rx", 3).attr("fill", "var(--bar-fill)");
+      g.append("line").attr("x1", x(d.v0)).attr("x2", x(d.v0)).attr("y1", yy - 2).attr("y2", yy + bh + 2).attr("stroke", "#f2f2f2").attr("stroke-width", 1.5).attr("stroke-dasharray", "3,2");
+      g.append("text").attr("class", "val").attr("x", Math.max(x(d.v), x(d.v0)) + 5).attr("y", yy + bh - 3).text(Math.round(d.v * 100) + "%");
+      g.append("rect").attr("fill", "transparent").attr("x", 0).attr("width", w).attr("y", y0).attr("height", rowH)
+        .on("mousemove", e => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${Math.round(d.n).toLocaleString("en-CA")} cases (${(d.v * 100).toFixed(1)}%)<br><span class="muted">${refY}: ${(d.v0 * 100).toFixed(1)}% (dashed mark)</span>`, e.clientX, e.clientY))
+        .on("mouseleave", hideTip);
+    });
+  }
+  function hbars2(id, cats, a, iA_, iB_, yA_, yB_) {
+    const el = document.getElementById(id); const w = el.clientWidth;
+    const rowH = 30, h = cats.length * rowH + 2; el.style.height = h + "px";
+    const g = d3.select(el), lw = 74, pw = 34;
+    const share = (f, j) => api.field(a, f, j) / api.cases(a, j);
+    const vals = cats.map(([lab, f]) => ({ lab, a: share(f, iA_), b: share(f, iB_), na: api.field(a, f, iA_), nb: api.field(a, f, iB_) }));
+    const x = d3.scaleLinear([0, Math.max(...vals.flatMap(d => [d.a, d.b])) * 1.02], [lw, w - pw]);
+    vals.forEach((d, k) => {
+      const y0 = 2 + k * rowH, bh = 11;
+      g.append("text").attr("x", lw - 6).attr("y", y0 + bh + 4).attr("text-anchor", "end").text(d.lab);
+      [["a", "var(--bar-fill)", 0], ["b", "var(--cmp-light)", bh + 2]].forEach(([key, col, dy]) => {
+        g.append("rect").attr("x", lw).attr("y", y0 + dy).attr("width", Math.max(1, x(d[key]) - lw)).attr("height", bh).attr("rx", 2).attr("fill", col);
+        g.append("text").attr("class", "val" + (key === "b" ? " bval" : "")).attr("x", x(d[key]) + 5).attr("y", y0 + dy + bh - 2).text(Math.round(d[key] * 100) + "%");
+      });
+      g.append("rect").attr("fill", "transparent").attr("x", 0).attr("width", w).attr("y", y0).attr("height", rowH)
+        .on("mousemove", e => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${yA_} (A): ${Math.round(d.na).toLocaleString("en-CA")} cases (${(d.a * 100).toFixed(1)}%)<br>${yB_} (B): ${Math.round(d.nb).toLocaleString("en-CA")} cases (${(d.b * 100).toFixed(1)}%)`, e.clientX, e.clientY))
+        .on("mouseleave", hideTip);
+    });
   }
 
   // Age of case head as a pie: three ordered age groups, light to dark blue,
@@ -688,62 +824,6 @@
       row.append("rect").attr("width", 9).attr("height", 9).attr("y", -1).attr("rx", 2).attr("fill", PIE_COL[k]);
       row.append("text").attr("x", 13).attr("y", 7).text(d.lab);
       row.append("text").attr("class", "val").attr("x", 13).attr("y", 18).text(`${Math.round(d.v / total * 100)}%`);
-    });
-  }
-
-  // Year A beside year B: two pies with one shared key
-  function pie2(id, cats, a, iA_, iB_, yA_, yB_) {
-    const el = document.getElementById(id); const w = el.clientWidth, h = 108;
-    const g = d3.select(el);
-    const share = (f, i) => api.field(a, f, i) / api.cases(a, i);
-    const vals = cats.map(([lab, f], k) => ({ lab, k, a: share(f, iA_), b: share(f, iB_) }));
-    const r = Math.max(24, Math.min(36, (w - 120) / 4)), cy = r + 4;
-    const tip = (e, d) => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${yA_} (A): ${(d.a * 100).toFixed(1)}%<br>${yB_} (B): ${(d.b * 100).toFixed(1)}%<br><span class="muted">Change: ${((d.a - d.b) * 100 >= 0 ? "+" : "")}${((d.a - d.b) * 100).toFixed(1)} points</span>`, e.clientX, e.clientY);
-    [["a", yA_, "A"], ["b", yB_, "B"]].forEach(([key, yr, tag], n) => {
-      const cx = r + 4 + n * (2 * r + 14);
-      const arcs = d3.pie().sort(null).value(d => d[key])(vals);
-      const pg = g.append("g").attr("transform", `translate(${cx},${cy})`);
-      pg.selectAll("path").data(arcs).join("path").attr("d", d3.arc().innerRadius(0).outerRadius(r)).attr("fill", d => (key === "b" ? PIE_COL_B : PIE_COL)[d.data.k])
-        .attr("stroke", "#121417").attr("stroke-width", 2).on("mousemove", (e, d) => tip(e, d.data)).on("mouseleave", hideTip);
-      g.append("text").attr("x", cx).attr("y", cy + r + 13).attr("text-anchor", "middle").attr("class", `pie-yr ${key}`).text(`${tag} · ${yr}`);
-    });
-    const kx = 2 * (2 * r + 14) + 2;
-    const key = g.append("g").attr("transform", `translate(${kx},${cy - 26})`);
-    key.append("text").attr("x", 13).attr("y", -6).attr("class", "kh").text("A / B");
-    vals.forEach((d, k) => {
-      const row = key.append("g").attr("transform", `translate(0,${k * 20 + 6})`).on("mousemove", e => tip(e, d)).on("mouseleave", hideTip);
-      row.append("rect").attr("width", w - kx).attr("height", 18).attr("y", -8).attr("fill", "transparent");
-      row.append("rect").attr("width", 5).attr("height", 9).attr("y", -6).attr("rx", 1).attr("fill", PIE_COL[k]);
-      row.append("rect").attr("x", 5).attr("width", 5).attr("height", 9).attr("y", -6).attr("rx", 1).attr("fill", PIE_COL_B[k]);
-      const t = row.append("text").attr("x", 14).attr("y", 2).text(`${d.lab}  `);
-      t.append("tspan").attr("class", "val").text(`${Math.round(d.a * 100)}%`);
-      t.append("tspan").text(" / ");
-      t.append("tspan").attr("class", "val bval").text(`${Math.round(d.b * 100)}%`);
-    });
-  }
-
-  // Year A beside year B: grouped bars of each category's share
-  function bars2(id, cats, a, iA_, iB_, yA_, yB_) {
-    const el = document.getElementById(id); const w = el.clientWidth, h = 108;
-    const m = { l: 4, r: 4, t: 14, b: 16 };
-    const g = d3.select(el);
-    const share = (f, i) => api.field(a, f, i) / api.cases(a, i);
-    const vals = cats.map(([lab, f]) => ({ lab, a: share(f, iA_), b: share(f, iB_), na: api.field(a, f, iA_), nb: api.field(a, f, iB_) }));
-    const x = d3.scaleBand(vals.map(d => d.lab), [m.l, w - m.r]).padding(0.22);
-    const x2 = d3.scaleBand(["a", "b"], [0, x.bandwidth()]).padding(0.08);
-    const y = d3.scaleLinear([0, Math.max(...vals.flatMap(d => [d.a, d.b])) * 1.12], [h - m.b, m.t]);
-    g.append("line").attr("x1", m.l).attr("x2", w - m.r).attr("y1", h - m.b).attr("y2", h - m.b).attr("stroke", "#575d63");
-    const barPath = (x0, bw, v) => { const y0 = h - m.b, y1 = y(v), rr = Math.min(3, y0 - y1, bw / 2); return `M${x0},${y0}V${y1 + rr}Q${x0},${y1} ${x0 + rr},${y1}H${x0 + bw - rr}Q${x0 + bw},${y1} ${x0 + bw},${y1 + rr}V${y0}Z`; };
-    vals.forEach(d => {
-      ["a", "b"].forEach(k => {
-        const x0 = x(d.lab) + x2(k), bw = x2.bandwidth();
-        g.append("path").attr("d", barPath(x0, bw, d[k])).attr("fill", k === "a" ? "var(--bar-fill)" : "var(--cmp-light)");
-        g.append("text").attr("class", "val").attr("text-anchor", "middle").attr("x", x0 + bw / 2).attr("y", y(d[k]) - 3).text(Math.round(d[k] * 100) + "%");
-      });
-      g.append("text").attr("text-anchor", "middle").attr("x", x(d.lab) + x.bandwidth() / 2).attr("y", h - 4).text(d.lab);
-      g.append("rect").attr("fill", "transparent").attr("x", x(d.lab) - 3).attr("width", x.bandwidth() + 6).attr("y", 0).attr("height", h)
-        .on("mousemove", e => showTip(`<b>${d.lab}</b> · ${NAMES[a]}<br>${yA_} (A): ${Math.round(d.na).toLocaleString("en-CA")} cases (${(d.a * 100).toFixed(1)}%)<br>${yB_} (B): ${Math.round(d.nb).toLocaleString("en-CA")} cases (${(d.b * 100).toFixed(1)}%)`, e.clientX, e.clientY))
-        .on("mouseleave", hideTip);
     });
   }
 
@@ -907,8 +987,15 @@
     bindSlider($("#slider"), track, t => { if (t !== st.t) setT(t); }, true);
     bindSlider($("#sliderB"), trackB, t => { if (t !== st.cmpT) setCmpT(t); }, true);
     $("#play").onclick = togglePlay;
-    $("#cmpToggle").onclick = () => setCompare(!st.cmpOn);
-    $("#swapYears").onclick = () => { const a = st.t; st.t = st.cmpT; st.cmpT = a; refreshAll(); };
+    // Compare opens the two-year comparison (B starts at 2003 if it was on the intro);
+    // pressed again, it returns to one map by sending B back to the intro.
+    $("#cmpToggle").onclick = () => {
+      if (st.playing) togglePlay();
+      if (st.cmpOn) { st.cmpT = 0; return syncCompare(); }
+      if (st.cmpT === 0) st.cmpT = 1;
+      if (st.t === 0) st.t = st.cmpT === NY ? NY - 7 : NY;
+      syncCompare();
+    };
     document.addEventListener("keydown", e => {
       if (st.view === "about" || e.target.tagName === "SELECT") return;
       const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
@@ -928,7 +1015,6 @@
     $("#labA").innerHTML = isIntro() ? "<b>A</b> · Intro" : `<b>A</b> · ${yA()}`;
     $("#labB").innerHTML = st.cmpT ? `<b>B</b> · ${yB()}` : "<b>B</b> · Intro";
     $("#badgeB").classList.toggle("intro", !st.cmpT);
-    $("#swapYears").hidden = !st.cmpOn;
     const sb = $("#sliderB");
     sb.setAttribute("aria-valuenow", yB()); sb.setAttribute("aria-valuetext", String(yB()));
     $("#badgeB").style.left = posPct(st.cmpT) + "%";
